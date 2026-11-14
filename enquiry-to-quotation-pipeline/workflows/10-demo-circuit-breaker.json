@@ -1,0 +1,230 @@
+{
+  "name": "DEMO-CircuitBreaker",
+  "description": "Polls Gmail for new unread replies. If the sender matches an email in Register, sets automationPaused=true, pausedReason='Customer replied', status=REPLIED (column-scoped). Unknown senders are ignored.",
+  "nodes": [
+    {
+      "id": "ae00e709-381d-4199-84b3-1d3dcff73380",
+      "name": "On New Email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "event": "messageReceived",
+        "simple": true,
+        "maxResults": 10,
+        "filters": {
+          "readStatus": "unread"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "dd01add5-d65e-47b6-a88e-d226600de3cb",
+      "name": "Extract Sender",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const from = $json.from || '';\nconst match = String(from).match(/<([^>]+)>/);\nconst email = match ? match[1] : String(from).trim();\nreturn { json: { senderEmail: email.toLowerCase() } };"
+      }
+    },
+    {
+      "id": "7833d360-8584-4e0b-93fd-ddf6fe253b21",
+      "name": "Read Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "70850964-07b4-40dc-9f69-a1bb2c59d6d8",
+      "name": "Find Match",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst sender = $('Extract Sender').item.json.senderEmail;\nconst match = rows.find(r => String(r.email || '').toLowerCase() === sender);\nif (!match) return [];\nreturn [{ json: { leadId: match.leadId } }];"
+      }
+    },
+    {
+      "id": "90f1a70f-952a-4e06-9124-e4b2717a2fab",
+      "name": "Update Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "leadId"
+          ],
+          "value": {
+            "leadId": "={{ $json.leadId }}",
+            "automationPaused": "true",
+            "pausedReason": "Customer replied",
+            "status": "REPLIED"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "automationPaused",
+              "displayName": "automationPaused",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "pausedReason",
+              "displayName": "pausedReason",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On New Email": {
+      "main": [
+        [
+          {
+            "node": "Extract Sender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Sender": {
+      "main": [
+        [
+          {
+            "node": "Read Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Register": {
+      "main": [
+        [
+          {
+            "node": "Find Match",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Match": {
+      "main": [
+        [
+          {
+            "node": "Update Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

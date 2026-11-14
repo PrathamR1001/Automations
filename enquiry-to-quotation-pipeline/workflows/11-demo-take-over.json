@@ -1,0 +1,309 @@
+{
+  "name": "DEMO-TakeOver",
+  "description": "GET leadId+token. Verifies the HMAC token, sets automationPaused=true/pausedReason=\"Taken over by a person\" (column-scoped). Available on every row, not just broken ones.",
+  "nodes": [
+    {
+      "id": "247154c9-dad8-4298-92ff-de282cd6a770",
+      "name": "TakeOver Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "demo-takeover",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "3787c2b1-c166-4bd4-86f0-0be81b6012b0",
+      "name": "Read Register Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "leadId",
+              "lookupValue": "={{ $json.query.leadId }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "6c530d6c-5ebb-478d-bd55-2608df07f804",
+      "name": "Hmac",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $('TakeOver Webhook').item.json.query.leadId }}",
+        "dataPropertyName": "token",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your HMAC signing credential"
+        }
+      }
+    },
+    {
+      "id": "0917d396-cca1-4a1a-97d2-f4b1370a2b27",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('TakeOver Webhook').item.json.query.token }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "={{ $json.token }}"
+            },
+            {
+              "leftValue": "={{ $json.leadId }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "8d8721a6-2331-4b94-a3e2-bdc8302eda7a",
+      "name": "Pause Automation",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "leadId"
+          ],
+          "value": {
+            "leadId": "={{ $json.leadId }}",
+            "automationPaused": "true",
+            "pausedReason": "Taken over by a person"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "automationPaused",
+              "displayName": "automationPaused",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "pausedReason",
+              "displayName": "pausedReason",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "99fba228-f77a-40dc-9405-1054cefc3812",
+      "name": "Respond Ok",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ \"<html><body style='font-family:sans-serif;max-width:480px;margin:60px auto;text-align:center'><h2>Taken over</h2><p>All automation for \" + ($('Read Register Row').item.json.company || 'this enquiry') + \" has stopped. No further emails will be sent automatically - it's yours from here.</p><p style='color:#888;font-size:12px'>Sample data. Demonstration pipeline.</p></body></html>\" }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "944b886b-6d6a-4a01-8f2d-44c5a4859802",
+      "name": "Respond Invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<html><body style='font-family:sans-serif;max-width:480px;margin:60px auto;text-align:center'><h2>Link not valid</h2><p>This take-over link is invalid or the lead was not found.</p></body></html>",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "TakeOver Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read Register Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Register Row": {
+      "main": [
+        [
+          {
+            "node": "Hmac",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hmac": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Pause Automation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause Automation": {
+      "main": [
+        [
+          {
+            "node": "Respond Ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

@@ -1,0 +1,644 @@
+{
+  "name": "DEMO-BuildQuote",
+  "description": "Stage 4 of the DEMO spine: copies the StackRev quote template tab, fills in lead/quote values, exports as PDF, uploads to the quotes Drive folder, writes quoteNumber/quoteAmount/quotePdfUrl to Register (column-scoped).",
+  "nodes": [
+    {
+      "id": "104aec16-8dd3-4253-ab91-d4b414e0d916",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "leadId",
+              "type": "string"
+            },
+            {
+              "name": "configJson",
+              "type": "string"
+            },
+            {
+              "name": "dataJson",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ce5703b7-6c99-411a-a453-631021677ec8",
+      "name": "Call HeaderGuard",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WORKFLOW_ID_DEMO_HEADERGUARD"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "spreadsheetId": "YOUR_SHEET_ID",
+            "tabName": "Register",
+            "expectedColumnsJson": "[\"leadId\",\"createdAt\",\"source\",\"name\",\"email\",\"company\",\"requirement\",\"quantity\",\"neededBy\",\"priceMatch\",\"missingInfo\",\"quoteNumber\",\"quoteAmount\",\"quotePdfUrl\",\"status\",\"approvalToken\",\"approvedAt\",\"speedSeconds\",\"nextFollowupDue\",\"lastFollowupAt\",\"followupCount\",\"automationPaused\",\"pausedReason\",\"notes\",\"draftSeconds\",\"buyerState\",\"deliveryLocation\",\"item1Desc\",\"item1Qty\",\"item1Unit\",\"item1Rate\",\"item1Amount\",\"item2Desc\",\"item2Qty\",\"item2Unit\",\"item2Rate\",\"item2Amount\",\"item3Desc\",\"item3Qty\",\"item3Unit\",\"item3Rate\",\"item3Amount\",\"gstRate\",\"subtotal\",\"taxableValue\",\"cgstAmount\",\"sgstAmount\",\"igstAmount\",\"grandTotal\",\"amountInWords\",\"unmatchedItems\"]"
+          },
+          "schema": [
+            {
+              "id": "spreadsheetId",
+              "displayName": "spreadsheetId",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "tabName",
+              "displayName": "tabName",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "expectedColumnsJson",
+              "displayName": "expectedColumnsJson",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "b9231af6-24d5-4335-b48a-947ea1c6475b",
+      "name": "Parse Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "function safeText(s) {\n  s = String(s == null ? '' : s);\n  if (/^[+\\-=@]/.test(s)) return \"'\" + s;\n  return s;\n}\nfunction numWords(num) {\n  if (num === 0) return 'Zero';\n  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];\n  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];\n  function two(n) { if (n < 20) return ones[n]; return tens[Math.floor(n / 10)] + (n % 10 ? ' ' + ones[n % 10] : ''); }\n  function three(n) { let s = ''; if (n >= 100) { s += ones[Math.floor(n / 100)] + ' Hundred'; n = n % 100; if (n) s += ' '; } if (n) s += two(n); return s; }\n  let crore = Math.floor(num / 10000000); num %= 10000000;\n  let lakh = Math.floor(num / 100000); num %= 100000;\n  let thousand = Math.floor(num / 1000); num %= 1000;\n  let rest = num;\n  const parts = [];\n  if (crore) parts.push(three(crore) + ' Crore');\n  if (lakh) parts.push(two(lakh) + ' Lakh');\n  if (thousand) parts.push(two(thousand) + ' Thousand');\n  if (rest) parts.push(three(rest));\n  return parts.join(' ');\n}\nfunction fmtDate(d) {\n  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];\n  return String(d.getDate()).padStart(2, '0') + '-' + months[d.getMonth()] + '-' + d.getFullYear();\n}\n\nconst start = $('Start').item.json;\nconst data = JSON.parse(start.dataJson);\nconst config = JSON.parse(start.configJson);\n\nconst now = new Date();\nconst created = new Date(data.createdAt);\nconst draftSeconds = Math.max(0, Math.round((now.getTime() - created.getTime()) / 1000));\nconst quoteNumber = 'Q-' + now.getFullYear() + '-' + Math.floor(100 + Math.random() * 900) + '-' + String(start.leadId).slice(-4);\n\nconst linesRaw = Array.isArray(data.lines) ? data.lines : [];\nconst lines = linesRaw.map(l => ({\n  desc: l.desc, qty: Number(l.qty) || 0, unit: l.unit || 'Nos', matched: !!l.matched,\n  ratePaise: l.matched ? Math.round(Number(l.rate) * 100) : null,\n  amountPaise: l.matched ? Math.round(Number(l.amount) * 100) : null\n}));\n\nconst subtotalPaise = lines.reduce((sum, l) => sum + (l.matched ? l.amountPaise : 0), 0);\nconst freightPaise = 0;\nconst taxableValuePaise = subtotalPaise + freightPaise;\n\nconst gstRate = Number(config.defaultGstRate) || 18;\nconst sellerState = config.sellerState || '';\nconst buyerState = data.buyerState || sellerState;\nconst isIntra = buyerState === sellerState;\n\nlet cgstPaise = 0, sgstPaise = 0, igstPaise = 0;\nif (isIntra) {\n  const totalTaxPaise = Math.round(taxableValuePaise * gstRate / 100);\n  cgstPaise = Math.round(totalTaxPaise / 2);\n  sgstPaise = totalTaxPaise - cgstPaise;\n} else {\n  igstPaise = Math.round(taxableValuePaise * gstRate / 100);\n}\nconst totalTaxPaise = cgstPaise + sgstPaise + igstPaise;\nconst grandTotalPaise = taxableValuePaise + totalTaxPaise;\nconst amountInWords = safeText(numWords(Math.round(grandTotalPaise / 100)) + ' Only');\nconst subjectLine = lines.map(l => l.desc + ' x' + l.qty).join(', ');\nconst validUntil = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);\n\nreturn [{ json: {\n  leadId: start.leadId,\n  quoteNumber: quoteNumber,\n  quoteDateDisplay: fmtDate(now),\n  validUntilDisplay: fmtDate(validUntil),\n  company: safeText(data.company),\n  contact: safeText(data.name),\n  subjectLine: safeText(subjectLine),\n  sellerGSTIN: safeText(config.sellerGSTIN),\n  sellerContact: safeText((config.sellerPhone || '') + ' | ' + (config.sellerEmail || '')),\n  lines: lines,\n  subtotalPaise: subtotalPaise,\n  taxableValuePaise: taxableValuePaise,\n  gstRate: gstRate,\n  isIntra: isIntra,\n  cgstPaise: cgstPaise,\n  sgstPaise: sgstPaise,\n  igstPaise: igstPaise,\n  grandTotalPaise: grandTotalPaise,\n  amountInWords: amountInWords,\n  draftSeconds: draftSeconds,\n  templateSourceSpreadsheetId: config.templateSourceSpreadsheetId,\n  templateSourceSheetId: config.templateSourceSheetId,\n  quotesFolderId: config.quotesFolderId,\n  unmatchedItems: data.unmatchedItems || '',\n  priceMatch: data.priceMatch || '',\n  missingInfo: data.missingInfo || ''\n} }];"
+      }
+    },
+    {
+      "id": "0b80f16d-0fc7-4cca-a506-35f85ea79d9b",
+      "name": "Create Quote Spreadsheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "create",
+        "title": "={{ \"Quote \" + $json.quoteNumber }}",
+        "authentication": "oAuth2"
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "254fd7ac-565f-48bf-b0a2-f78a71269a51",
+      "name": "Copy Template Tab",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $('Parse Input').item.json.templateSourceSpreadsheetId + \"/sheets/\" + $('Parse Input').item.json.templateSourceSheetId + \":copyTo\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { destinationSpreadsheetId: $json.spreadsheetId } }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "64a25029-da7c-4583-b3e9-be995364a874",
+      "name": "Rename And Delete Default",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $('Create Quote Spreadsheet').item.json.spreadsheetId + \":batchUpdate\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { requests: [ { updateSheetProperties: { properties: { sheetId: $json.sheetId, title: 'Quote' }, fields: 'title' } }, { deleteSheet: { sheetId: 0 } } ] } }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "360855ec-12b2-4fc4-b57f-0ee3a13134b7",
+      "name": "Write Quote Values",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $json.spreadsheetId + \"/values:batchUpdate\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "16c7cdaa-ff9b-4c27-afac-ce4d974cd13d",
+      "name": "Export PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://docs.google.com/spreadsheets/d/\" + $('Build Write Values Body').item.json.spreadsheetId + \"/export\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "format",
+              "value": "pdf"
+            },
+            {
+              "name": "gid",
+              "value": "={{ $('Build Write Values Body').item.json.sheetId }}"
+            },
+            {
+              "name": "size",
+              "value": "A4"
+            },
+            {
+              "name": "portrait",
+              "value": "true"
+            },
+            {
+              "name": "fitw",
+              "value": "true"
+            },
+            {
+              "name": "gridlines",
+              "value": "true"
+            },
+            {
+              "name": "printtitle",
+              "value": "false"
+            },
+            {
+              "name": "sheetnames",
+              "value": "false"
+            },
+            {
+              "name": "top_margin",
+              "value": "0.5"
+            },
+            {
+              "name": "bottom_margin",
+              "value": "0.5"
+            },
+            {
+              "name": "left_margin",
+              "value": "0.5"
+            },
+            {
+              "name": "right_margin",
+              "value": "0.5"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "0dbf588a-6795-4597-a050-c36f9592585d",
+      "name": "Upload PDF To Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1792,
+        0
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "inputDataFieldName": "data",
+        "name": "={{ \"Quote-\" + $('Parse Input').item.json.quoteNumber + \".pdf\" }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Parse Input').item.json.quotesFolderId }}"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "d18e750e-46ab-486d-ab31-fcc76d639fb4",
+      "name": "Update Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "leadId"
+          ],
+          "value": {
+            "leadId": "={{ $('Parse Input').item.json.leadId }}",
+            "quoteNumber": "={{ $('Parse Input').item.json.quoteNumber }}",
+            "quoteAmount": "={{ ($('Parse Input').item.json.grandTotalPaise/100).toFixed(2) }}",
+            "quotePdfUrl": "={{ $json.webViewLink }}",
+            "draftSeconds": "={{ $('Parse Input').item.json.draftSeconds }}",
+            "gstRate": "={{ $('Parse Input').item.json.gstRate }}",
+            "taxableValue": "={{ ($('Parse Input').item.json.taxableValuePaise/100).toFixed(2) }}",
+            "cgstAmount": "={{ ($('Parse Input').item.json.cgstPaise/100).toFixed(2) }}",
+            "sgstAmount": "={{ ($('Parse Input').item.json.sgstPaise/100).toFixed(2) }}",
+            "igstAmount": "={{ ($('Parse Input').item.json.igstPaise/100).toFixed(2) }}",
+            "grandTotal": "={{ ($('Parse Input').item.json.grandTotalPaise/100).toFixed(2) }}",
+            "amountInWords": "={{ $('Parse Input').item.json.amountInWords }}"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "quoteNumber",
+              "displayName": "quoteNumber",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "quoteAmount",
+              "displayName": "quoteAmount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "quotePdfUrl",
+              "displayName": "quotePdfUrl",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "draftSeconds",
+              "displayName": "draftSeconds",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "gstRate",
+              "displayName": "gstRate",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "taxableValue",
+              "displayName": "taxableValue",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "cgstAmount",
+              "displayName": "cgstAmount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "sgstAmount",
+              "displayName": "sgstAmount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "igstAmount",
+              "displayName": "igstAmount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "grandTotal",
+              "displayName": "grandTotal",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "amountInWords",
+              "displayName": "amountInWords",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "e3fec864-40dd-449c-8469-b9a5037f502e",
+      "name": "Build Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const pi = $('Parse Input').item.json;\nconst start = $('Start').item.json;\nconst data = JSON.parse(start.dataJson);\ndata.quoteNumber = pi.quoteNumber;\ndata.quoteAmount = (pi.grandTotalPaise/100).toFixed(2);\ndata.draftSeconds = pi.draftSeconds;\ndata.quotePdfUrl = $('Upload PDF To Drive').item.json.webViewLink || '';\ndata.unmatchedItems = pi.unmatchedItems;\ndata.priceMatch = pi.priceMatch;\ndata.missingInfo = pi.missingInfo;\nreturn [{ json: { ok: true, nextStatus: 'PRICED', error: '', dataJson: JSON.stringify(data) } }];"
+      }
+    },
+    {
+      "id": "f98627f8-ad08-446e-9696-39e3cf8a104e",
+      "name": "Build Write Values Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "function money(paise) {\n  const rupees = paise / 100;\n  const neg = rupees < 0;\n  const fixed = Math.abs(rupees).toFixed(2);\n  const parts = fixed.split('.');\n  let intPart = parts[0];\n  const decPart = parts[1];\n  let lastThree = intPart.slice(-3);\n  let other = intPart.slice(0, -3);\n  if (other !== '') { other = other.replace(/\\B(?=(\\d{2})+(?!\\d))/g, ','); lastThree = ',' + lastThree; }\n  return (neg ? '-' : '') + other + lastThree + '.' + decPart;\n}\n\nconst pi = $('Parse Input').item.json;\nconst tabTitle = 'Quote';\nconst ref = \"'\" + tabTitle + \"'\";\n\nconst itemRows = pi.lines.map((l, idx) => [\n  String(idx + 1), String(l.desc || ''), '', '', String(l.qty), String(l.unit),\n  l.matched ? money(l.ratePaise) : '', l.matched ? money(l.amountPaise) : ''\n]);\nwhile (itemRows.length < 3) itemRows.push(['', '', '', '', '', '', '', '']);\n\nlet band1Label = '', band1Amount = '', band2Label = '', band2Amount = '';\nif (pi.isIntra) {\n  band1Label = 'CGST @ ' + (pi.gstRate / 2) + '%'; band1Amount = money(pi.cgstPaise);\n  band2Label = 'SGST @ ' + (pi.gstRate / 2) + '%'; band2Amount = money(pi.sgstPaise);\n} else {\n  band1Label = 'IGST @ ' + pi.gstRate + '%'; band1Amount = money(pi.igstPaise);\n}\n\nconst data = [\n  { range: ref + '!B4', values: [[pi.quoteNumber]] },\n  { range: ref + '!E4', values: [[pi.company]] },\n  { range: ref + '!B5', values: [[pi.quoteDateDisplay]] },\n  { range: ref + '!E5', values: [[pi.contact]] },\n  { range: ref + '!B6', values: [[pi.validUntilDisplay]] },\n  { range: ref + '!E6', values: [[pi.subjectLine]] },\n  { range: ref + '!B7', values: [[pi.sellerGSTIN]] },\n  { range: ref + '!E7', values: [[pi.leadId]] },\n  { range: ref + '!B8', values: [[pi.sellerContact]] },\n  { range: ref + '!A12:H14', values: itemRows },\n  { range: ref + '!H15', values: [[money(pi.subtotalPaise)]] },\n  { range: ref + '!H16', values: [['0.00']] },\n  { range: ref + '!H17', values: [[money(pi.taxableValuePaise)]] },\n  { range: ref + '!A18', values: [[band1Label]] }, { range: ref + '!H18', values: [[band1Amount]] },\n  { range: ref + '!A19', values: [[band2Label]] }, { range: ref + '!H19', values: [[band2Amount]] },\n  { range: ref + '!A20', values: [['']] }, { range: ref + '!H20', values: [['']] },\n  { range: ref + '!A21', values: [['']] }, { range: ref + '!H21', values: [['']] },\n  { range: ref + '!H22', values: [[money(pi.grandTotalPaise)]] },\n  { range: ref + '!B24', values: [[pi.amountInWords]] }\n];\nreturn [{ json: { spreadsheetId: $('Create Quote Spreadsheet').item.json.spreadsheetId, sheetId: $('Copy Template Tab').item.json.sheetId, tabTitle: tabTitle, body: { valueInputOption: 'USER_ENTERED', data: data } } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Call HeaderGuard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call HeaderGuard": {
+      "main": [
+        [
+          {
+            "node": "Parse Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Input": {
+      "main": [
+        [
+          {
+            "node": "Create Quote Spreadsheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Quote Spreadsheet": {
+      "main": [
+        [
+          {
+            "node": "Copy Template Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copy Template Tab": {
+      "main": [
+        [
+          {
+            "node": "Rename And Delete Default",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Quote Values": {
+      "main": [
+        [
+          {
+            "node": "Export PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload PDF To Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload PDF To Drive": {
+      "main": [
+        [
+          {
+            "node": "Update Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Register": {
+      "main": [
+        [
+          {
+            "node": "Build Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rename And Delete Default": {
+      "main": [
+        [
+          {
+            "node": "Build Write Values Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Write Values Body": {
+      "main": [
+        [
+          {
+            "node": "Write Quote Values",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

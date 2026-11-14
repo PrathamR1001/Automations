@@ -1,0 +1,344 @@
+{
+  "name": "DEMO-FollowUp",
+  "description": "Hourly (+ manual, for demo re-trigger): finds SENT rows past nextFollowupDue with automationPaused false, sends a check-in email, writes lastFollowupAt/followupCount/status=FOLLOWED_UP (column-scoped).",
+  "nodes": [
+    {
+      "id": "0593e8e2-a1b0-4ecc-bf31-3fd5ee45ef02",
+      "name": "Hourly Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8c7e0c2a-fd7d-4774-bd67-0f615a4c32ea",
+      "name": "Call HeaderGuard",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WORKFLOW_ID_DEMO_HEADERGUARD"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "spreadsheetId": "YOUR_SHEET_ID",
+            "tabName": "Register",
+            "expectedColumnsJson": "[\"leadId\",\"createdAt\",\"source\",\"name\",\"email\",\"company\",\"requirement\",\"quantity\",\"neededBy\",\"priceMatch\",\"missingInfo\",\"quoteNumber\",\"quoteAmount\",\"quotePdfUrl\",\"status\",\"approvalToken\",\"approvedAt\",\"speedSeconds\",\"nextFollowupDue\",\"lastFollowupAt\",\"followupCount\",\"automationPaused\",\"pausedReason\",\"notes\",\"draftSeconds\"]"
+          },
+          "schema": [
+            {
+              "id": "spreadsheetId",
+              "displayName": "spreadsheetId",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "tabName",
+              "displayName": "tabName",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "expectedColumnsJson",
+              "displayName": "expectedColumnsJson",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "208bd358-d625-4f1e-a295-31cf0df71d80",
+      "name": "Manual Run (Demo)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "00055a7b-8f2b-4e97-9b46-5953f93367aa",
+      "name": "Read Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "278b8e17-5735-4e92-8dbc-94553d257fcc",
+      "name": "Filter And Compose",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst now = new Date();\nconst candidates = [];\nfor (const r of rows) {\n  if (r.status !== 'SENT') continue;\n  if (r.automationPaused === true || r.automationPaused === 'true') continue;\n  if (!r.nextFollowupDue) continue;\n  const due = new Date(r.nextFollowupDue);\n  if (isNaN(due.getTime()) || due.getTime() > now.getTime()) continue;\n  candidates.push({\n    leadId: r.leadId,\n    email: r.email,\n    name: r.name,\n    company: r.company,\n    quoteNumber: r.quoteNumber,\n    followupCount: (Number(r.followupCount) || 0) + 1,\n    message: 'Hi ' + r.name + ', just checking in on quote ' + r.quoteNumber + ' for ' + r.company + '. Any questions, or would you like to go ahead?'\n  });\n}\nreturn candidates.map(c => ({ json: c }));"
+      }
+    },
+    {
+      "id": "96bc8036-85de-426a-8894-97a158f2c201",
+      "name": "Send Follow-Up Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ \"Following up: \" + $json.quoteNumber }}",
+        "emailType": "html",
+        "message": "={{ \"<p>\" + $json.message + \"</p><p style='color:#888;font-size:12px'>Sample data. Demonstration pipeline.</p>\" }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "67a002a1-cd23-4e2d-bae5-acfc77a3dba2",
+      "name": "Update Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "leadId"
+          ],
+          "value": {
+            "leadId": "={{ $('Filter And Compose').item.json.leadId }}",
+            "lastFollowupAt": "={{ $now.toISO() }}",
+            "followupCount": "={{ $('Filter And Compose').item.json.followupCount }}",
+            "status": "FOLLOWED_UP"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "lastFollowupAt",
+              "displayName": "lastFollowupAt",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "followupCount",
+              "displayName": "followupCount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "d889ac29-e01a-49c3-93b2-9f7c4a836b5f",
+      "name": "Called By Simulate3Days",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        150
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    }
+  ],
+  "connections": {
+    "Hourly Check": {
+      "main": [
+        [
+          {
+            "node": "Call HeaderGuard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call HeaderGuard": {
+      "main": [
+        [
+          {
+            "node": "Read Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Run (Demo)": {
+      "main": [
+        [
+          {
+            "node": "Call HeaderGuard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Register": {
+      "main": [
+        [
+          {
+            "node": "Filter And Compose",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter And Compose": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-Up Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-Up Email": {
+      "main": [
+        [
+          {
+            "node": "Update Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called By Simulate3Days": {
+      "main": [
+        [
+          {
+            "node": "Call HeaderGuard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

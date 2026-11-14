@@ -1,0 +1,596 @@
+{
+  "name": "DEMO-Setup",
+  "description": "Creates the StackRev Demo Pipeline Google Sheet (Register, Price_List, Config, Error_Log, Dashboard_Cache tabs), writes headers, seeds Price_List and Config. Idempotent via DEMO_Setup_State data table - safe to run more than once.",
+  "nodes": [
+    {
+      "id": "38b677e1-182a-425a-a496-89e21cbd78c4",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        224
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f5feebd2-52e3-40ff-a0a2-bb8f8f2dd415",
+      "name": "Get Setup State",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        224
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SavF4EFxv9wWTnJ6"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "setupKey",
+              "condition": "eq",
+              "keyValue": "main"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      }
+    },
+    {
+      "id": "2f84408b-75e2-4d86-9916-a5d628d353a2",
+      "name": "Check Setup State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        224
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows = $input.all();\nconst spreadsheetId = rows.length > 0 ? (rows[0].json.spreadsheetId || '') : '';\nreturn [{ json: { spreadsheetId: spreadsheetId } }];"
+      }
+    },
+    {
+      "id": "e29fa62b-2c1a-411f-a743-1f560f8cd76f",
+      "name": "Need Create?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        224
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.spreadsheetId }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "0a8e0ad0-0c29-4bce-99d4-f2df1be6cb0a",
+      "name": "Create Spreadsheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        144
+      ],
+      "parameters": {
+        "resource": "spreadsheet",
+        "operation": "create",
+        "title": "StackRev Demo Pipeline",
+        "authentication": "oAuth2"
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "06eef31f-d559-46dd-a5fc-6ba039ad7ef1",
+      "name": "Save Id To Data Table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        144
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SavF4EFxv9wWTnJ6"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "setupKey",
+              "condition": "eq",
+              "keyValue": "main"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "setupKey": "main",
+            "spreadsheetId": "={{ $('Create Spreadsheet').item.json.spreadsheetId }}"
+          },
+          "schema": [
+            {
+              "id": "setupKey",
+              "displayName": "setupKey",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "spreadsheetId",
+              "displayName": "spreadsheetId",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7a6e777a-5711-49f5-b0d9-418b2f91c56f",
+      "name": "Add Tabs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1344,
+        144
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $('Create Spreadsheet').item.json.spreadsheetId + \":batchUpdate\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"requests\":[{\"addSheet\":{\"properties\":{\"title\":\"Register\"}}},{\"addSheet\":{\"properties\":{\"title\":\"Price_List\"}}},{\"addSheet\":{\"properties\":{\"title\":\"Config\"}}},{\"addSheet\":{\"properties\":{\"title\":\"Error_Log\"}}},{\"addSheet\":{\"properties\":{\"title\":\"Dashboard_Cache\"}}},{\"deleteSheet\":{\"sheetId\":0}}]}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "c7478295-7778-4807-aabd-d9edcbb1d233",
+      "name": "Write All Headers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1568,
+        224
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $json.spreadsheetId + \"/values:batchUpdate\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"valueInputOption\":\"RAW\",\"data\":[{\"range\":\"Register!A1:AY1\",\"values\":[[\"leadId\",\"createdAt\",\"source\",\"name\",\"email\",\"company\",\"requirement\",\"quantity\",\"neededBy\",\"priceMatch\",\"missingInfo\",\"quoteNumber\",\"quoteAmount\",\"quotePdfUrl\",\"status\",\"approvalToken\",\"approvedAt\",\"speedSeconds\",\"nextFollowupDue\",\"lastFollowupAt\",\"followupCount\",\"automationPaused\",\"pausedReason\",\"notes\",\"draftSeconds\",\"buyerState\",\"deliveryLocation\",\"item1Desc\",\"item1Qty\",\"item1Unit\",\"item1Rate\",\"item1Amount\",\"item2Desc\",\"item2Qty\",\"item2Unit\",\"item2Rate\",\"item2Amount\",\"item3Desc\",\"item3Qty\",\"item3Unit\",\"item3Rate\",\"item3Amount\",\"gstRate\",\"subtotal\",\"taxableValue\",\"cgstAmount\",\"sgstAmount\",\"igstAmount\",\"grandTotal\",\"amountInWords\",\"unmatchedItems\"]]},{\"range\":\"Price_List!A1:C1\",\"values\":[[\"item\",\"rate\",\"unit\"]]},{\"range\":\"Config!A1:B1\",\"values\":[[\"key\",\"value\"]]},{\"range\":\"Error_Log!A1:G1\",\"values\":[[\"time\",\"leadId\",\"workflow\",\"node\",\"message\",\"executionLink\",\"whatUserSaw\"]]},{\"range\":\"Dashboard_Cache!A1:B1\",\"values\":[[\"key\",\"value\"]]}]}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "1561bbb8-532f-460b-a819-0cfa67bf4cd2",
+      "name": "Check Seed Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1792,
+        224
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $json.spreadsheetId + \"/values:batchGet?ranges=Price_List!A2:A2&ranges=Config!A2:A2\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "d4b90308-4411-4c27-81c6-d5dea21d87fc",
+      "name": "Parse Seed Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        224
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const j = $input.first().json;\nconst vr = j.valueRanges || [];\nconst priceListEmpty = !(vr[0] && vr[0].values && vr[0].values.length > 0);\nconst configEmpty = !(vr[1] && vr[1].values && vr[1].values.length > 0);\nreturn [{ json: { spreadsheetId: j.spreadsheetId, priceListEmpty: priceListEmpty, configEmpty: configEmpty } }];"
+      }
+    },
+    {
+      "id": "44ad0223-737d-49b7-bb0a-547bd7210dab",
+      "name": "Price List Empty?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2240,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.priceListEmpty }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "d06ec1e8-b1a2-49d6-bdc8-d3a16895339f",
+      "name": "Write Price List Seed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2464,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $json.spreadsheetId + \"/values/Price_List!A2:C16?valueInputOption=RAW\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"values\":[[\"Consultation\",1500,\"per hour\"],[\"Site visit\",2500,\"per visit\"],[\"Site measurement\",1800,\"per visit\"],[\"Installation\",3500,\"per day\"],[\"Service call\",2000,\"per visit\"],[\"Material supply\",450,\"per unit\"],[\"Labour per day\",1800,\"per day\"],[\"Fabrication work\",2200,\"per day\"],[\"Machining work\",2600,\"per day\"],[\"Delivery charges\",800,\"per trip\"],[\"Annual maintenance\",12000,\"per year\"],[\"Design drawing\",3000,\"per drawing\"],[\"Sample preparation\",1200,\"per sample\"],[\"Inspection\",1600,\"per visit\"],[\"Packaging\",500,\"per order\"]]}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "a12ba26a-7583-4750-b7c6-b416978331aa",
+      "name": "Setup Complete",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2688,
+        224
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "spreadsheetId",
+              "name": "spreadsheetId",
+              "value": "={{ $json.spreadsheetId }}",
+              "type": "string"
+            },
+            {
+              "id": "spreadsheetUrl",
+              "name": "spreadsheetUrl",
+              "value": "={{ \"https://docs.google.com/spreadsheets/d/\" + $json.spreadsheetId + \"/edit\" }}",
+              "type": "string"
+            },
+            {
+              "id": "message",
+              "name": "message",
+              "value": "Demo sheet ready: Register, Price_List, Config, Error_Log, Dashboard_Cache",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f5394ee8-499c-46c7-88f9-9d2e5ff7ca56",
+      "name": "Config Empty?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2240,
+        368
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.configEmpty }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "23a130a5-4c18-4366-951e-667e59e3a43b",
+      "name": "Write Config Seed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2464,
+        288
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $json.spreadsheetId + \"/values/Config!A2:B16?valueInputOption=RAW\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"values\":[[\"ownerEmail\",\"you@example.com\"],[\"alertRecipient\",\"you@example.com\"],[\"projectName\",\"StackRev Demo\"],[\"statusVocabulary\",\"NEW,PRICED,AWAITING_APPROVAL,SENT,FOLLOWED_UP,REPLIED,NEEDS_A_PERSON,PAUSED\"],[\"followUpDelayDays\",\"3\"],[\"demoMode\",\"true\"],[\"secretResetPath\",\"your-secret-reset-path\"],[\"quotesFolderId\",\"YOUR_DRIVE_FOLDER_ID\"],[\"templateSourceSpreadsheetId\",\"YOUR_TEMPLATE_SHEET_ID\"],[\"templateSourceSheetId\",\"YOUR_TEMPLATE_SHEET_GID\"],[\"sellerState\",\"YOUR_SELLER_STATE\"],[\"sellerGSTIN\",\"YOUR_GSTIN\"],[\"sellerPhone\",\"YOUR_PHONE\"],[\"sellerEmail\",\"you@example.com\"],[\"defaultGstRate\",\"18\"]]}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Get Setup State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Setup State": {
+      "main": [
+        [
+          {
+            "node": "Check Setup State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Setup State": {
+      "main": [
+        [
+          {
+            "node": "Need Create?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Need Create?": {
+      "main": [
+        [
+          {
+            "node": "Create Spreadsheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Write All Headers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Spreadsheet": {
+      "main": [
+        [
+          {
+            "node": "Save Id To Data Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Id To Data Table": {
+      "main": [
+        [
+          {
+            "node": "Add Tabs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Tabs": {
+      "main": [
+        [
+          {
+            "node": "Write All Headers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write All Headers": {
+      "main": [
+        [
+          {
+            "node": "Check Seed Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Seed Status": {
+      "main": [
+        [
+          {
+            "node": "Parse Seed Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Seed Status": {
+      "main": [
+        [
+          {
+            "node": "Price List Empty?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Config Empty?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Price List Empty?": {
+      "main": [
+        [
+          {
+            "node": "Write Price List Seed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Setup Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Price List Seed": {
+      "main": [
+        [
+          {
+            "node": "Setup Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config Empty?": {
+      "main": [
+        [
+          {
+            "node": "Write Config Seed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Setup Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Config Seed": {
+      "main": [
+        [
+          {
+            "node": "Setup Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

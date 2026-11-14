@@ -1,0 +1,438 @@
+{
+  "name": "DEMO-ErrorAlert",
+  "description": "Shared error handler for all DEMO-* workflows (pulled forward from Part 6 since DEMO-Spine needs it). Dedup by leadId+stage+message, logs to Error_Log, emails the recipient/project passed in by the caller.",
+  "nodes": [
+    {
+      "id": "c20e721f-e750-4092-8379-590fe0e26a20",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "leadId",
+              "type": "string"
+            },
+            {
+              "name": "workflowName",
+              "type": "string"
+            },
+            {
+              "name": "nodeName",
+              "type": "string"
+            },
+            {
+              "name": "message",
+              "type": "string"
+            },
+            {
+              "name": "executionLink",
+              "type": "string"
+            },
+            {
+              "name": "recipient",
+              "type": "string"
+            },
+            {
+              "name": "projectName",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ab3d1132-4b75-4ae5-8219-e3655c4cb73a",
+      "name": "Read Error Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Error_Log"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "0d3ddc88-5db2-4f4c-b0db-e96c3169ec36",
+      "name": "Check Duplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const input = $('Normalize Input').item.json;\nconst rows = $input.all().map(i => i.json);\nconst isDuplicate = rows.some(r => r.leadId === input.leadId && r.node === input.nodeName && r.message === input.message);\nreturn [{ json: Object.assign({}, input, { isDuplicate: isDuplicate }) }];"
+      }
+    },
+    {
+      "id": "adce09a4-7ad3-43fb-a492-a024c99da9b3",
+      "name": "Append Error Log Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Error_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "time": "={{ $now.toISO() }}",
+            "leadId": "={{ $json.leadId }}",
+            "workflow": "={{ $json.workflowName }}",
+            "node": "={{ $json.nodeName }}",
+            "message": "={{ $json.message }}",
+            "executionLink": "={{ $json.executionLink }}",
+            "whatUserSaw": "The row shows as 'Waiting for a person' on the dashboard."
+          },
+          "schema": [
+            {
+              "id": "time",
+              "displayName": "time",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "node",
+              "displayName": "node",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "executionLink",
+              "displayName": "executionLink",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "whatUserSaw",
+              "displayName": "whatUserSaw",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "436feea9-7971-4f56-977f-fe3831cd3f4c",
+      "name": "Should Email",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.isDuplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "7ae2fd68-8102-4a61-8df6-437f1563f313",
+      "name": "Send Alert Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Normalize Input').item.json.recipient }}",
+        "subject": "={{ \"[\" + $('Normalize Input').item.json.projectName + \"] Alert: \" + $('Normalize Input').item.json.nodeName }}",
+        "emailType": "html",
+        "message": "={{ \"<b>Lead:</b> \" + $('Normalize Input').item.json.leadId + \"<br><b>Workflow:</b> \" + $('Normalize Input').item.json.workflowName + \"<br><b>Stage:</b> \" + $('Normalize Input').item.json.nodeName + \"<br><b>Message:</b> \" + $('Normalize Input').item.json.message + \"<br><br>The row is now marked NEEDS_A_PERSON on the dashboard. Nothing was sent to the customer.\" }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "59b035a0-7068-4af8-a0df-a2b37779db7c",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "44275d58-8b8a-4c44-8188-6e9c9f0c42c4",
+      "name": "Read Config On Error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        240
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Config"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "54854bd8-c1cc-4776-97e7-7769113bcecd",
+      "name": "Map Error Trigger Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        240
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const err = $('Error Trigger').item.json;\nconst rows = $input.all().map(i => i.json);\nconst cfg = {};\nfor (const r of rows) { cfg[r.key] = r.value; }\nreturn [{ json: {\n  leadId: 'n/a',\n  workflowName: (err.workflow && err.workflow.name) || 'unknown',\n  nodeName: (err.execution && err.execution.lastNodeExecuted) || 'unknown',\n  message: (err.execution && err.execution.error && err.execution.error.message) || 'Unknown error',\n  executionLink: (err.execution && err.execution.url) || '',\n  recipient: cfg.alertRecipient || cfg.ownerEmail || '',\n  projectName: cfg.projectName || 'StackRev Demo'\n} }];"
+      }
+    },
+    {
+      "id": "408fd72e-d54b-4a09-a8d9-5faefda0a99e",
+      "name": "Normalize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        120
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return $input.all();"
+      }
+    }
+  ],
+  "connections": {
+    "Read Error Log": {
+      "main": [
+        [
+          {
+            "node": "Check Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Append Error Log Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Error Log Row": {
+      "main": [
+        [
+          {
+            "node": "Should Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Email": {
+      "main": [
+        null,
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "Read Error Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Config On Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Config On Error": {
+      "main": [
+        [
+          {
+            "node": "Map Error Trigger Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Error Trigger Payload": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  }
+}

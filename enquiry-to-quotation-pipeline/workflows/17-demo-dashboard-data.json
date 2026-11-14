@@ -1,0 +1,156 @@
+{
+  "name": "DEMO-DashboardData",
+  "description": null,
+  "nodes": [
+    {
+      "id": "aba9aaa6-d2bc-4207-ae82-0d30cbc660ea",
+      "name": "Dashboard Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "demo-dashboard",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "ba3fcd38-63e3-406d-8e2a-bfc0bdc52e60",
+      "name": "Read Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "8f0397d6-2522-455d-8854-3a5281dcd76d",
+      "name": "Hmac",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.leadId }}",
+        "dataPropertyName": "token",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your HMAC signing credential"
+        }
+      }
+    },
+    {
+      "id": "17d7c9a4-8063-4483-9d12-4b2b34814b40",
+      "name": "Build Dashboard Json",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst base = 'http://localhost:5678/webhook/';\nconst result = rows.map(r => {\n  const leadId = encodeURIComponent(r.leadId || '');\n  const token = r.token || '';\n  const stage = encodeURIComponent(r.status || 'unknown');\n  return Object.assign({}, r, {\n    takeOverUrl: base + 'demo-takeover?leadId=' + leadId + '&token=' + token,\n    simulateUrl: base + 'demo-simulate3days?leadId=' + leadId + '&token=' + token,\n    breakItUrl: base + 'demo-breakit?leadId=' + leadId + '&stage=' + stage\n  });\n});\nconst summary = {};\nresult.forEach(r => { const s = r.status || 'UNKNOWN'; summary[s] = (summary[s] || 0) + 1; });\nresult.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));\nreturn [{ json: { rows: result, summary: summary, generatedAt: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "91ac610d-272a-4c48-b871-1cdfe8f21318",
+      "name": "Respond Dashboard",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Dashboard Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Register": {
+      "main": [
+        [
+          {
+            "node": "Hmac",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hmac": {
+      "main": [
+        [
+          {
+            "node": "Build Dashboard Json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Dashboard Json": {
+      "main": [
+        [
+          {
+            "node": "Respond Dashboard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

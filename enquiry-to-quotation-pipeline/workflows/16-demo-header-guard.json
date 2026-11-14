@@ -1,0 +1,102 @@
+{
+  "name": "DEMO-HeaderGuard",
+  "description": "Reusable sub-workflow: reads row 1 of a given tab and compares it to an expected column list. Throws a descriptive error naming the exact column mismatch if headers don't match. Call at the start of every DEMO-* workflow that reads the Register (or any ot",
+  "nodes": [
+    {
+      "id": "01b63ac1-8924-4058-b23a-4aaf7e393540",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "spreadsheetId",
+              "type": "string"
+            },
+            {
+              "name": "tabName",
+              "type": "string"
+            },
+            {
+              "name": "expectedColumnsJson",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "0dbc7762-33b2-4187-bcfc-f2fa52d96c14",
+      "name": "Read Header Row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://sheets.googleapis.com/v4/spreadsheets/\" + $json.spreadsheetId + \"/values/\" + $json.tabName + \"!1:1\" }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "7b093fa1-ced1-4acd-bd9c-b06542d4b23b",
+      "name": "Compare Headers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const start = $('Start').item.json;\nconst expected = JSON.parse(start.expectedColumnsJson);\nconst actual = ($json.values && $json.values[0]) || [];\nfor (let i = 0; i < expected.length; i++) {\n  const exp = expected[i];\n  const act = actual[i];\n  if (act === undefined) {\n    throw new Error('Header guard failed on \\'' + start.tabName + '\\': column ' + (i + 1) + ' is missing (expected \\'' + exp + '\\'). Row 1 only has ' + actual.length + ' columns.');\n  }\n  if (act !== exp) {\n    throw new Error('Header guard failed on \\'' + start.tabName + '\\': column ' + (i + 1) + ' is \\'' + act + '\\', expected \\'' + exp + '\\'. Someone edited the header row - fix it before this workflow can trust the data.');\n  }\n}\nreturn [{ json: { ok: true, tabName: start.tabName, columnsChecked: expected.length } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Read Header Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Header Row": {
+      "main": [
+        [
+          {
+            "node": "Compare Headers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

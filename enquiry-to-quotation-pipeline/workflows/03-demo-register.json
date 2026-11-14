@@ -1,0 +1,452 @@
+{
+  "name": "DEMO-Register",
+  "description": "Stage 2 of the DEMO spine: appends a new row to Register with status NEW. Writes only the fields known at intake; everything else starts blank.",
+  "nodes": [
+    {
+      "id": "815e9dfc-b207-472f-be54-11fb12a44d3c",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "leadId",
+              "type": "string"
+            },
+            {
+              "name": "configJson",
+              "type": "string"
+            },
+            {
+              "name": "dataJson",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "287a3bd4-8441-44f6-b509-743594614a9c",
+      "name": "Call HeaderGuard",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WORKFLOW_ID_DEMO_HEADERGUARD"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "spreadsheetId": "YOUR_SHEET_ID",
+            "tabName": "Register",
+            "expectedColumnsJson": "[\"leadId\",\"createdAt\",\"source\",\"name\",\"email\",\"company\",\"requirement\",\"quantity\",\"neededBy\",\"priceMatch\",\"missingInfo\",\"quoteNumber\",\"quoteAmount\",\"quotePdfUrl\",\"status\",\"approvalToken\",\"approvedAt\",\"speedSeconds\",\"nextFollowupDue\",\"lastFollowupAt\",\"followupCount\",\"automationPaused\",\"pausedReason\",\"notes\",\"draftSeconds\",\"buyerState\",\"deliveryLocation\",\"item1Desc\",\"item1Qty\",\"item1Unit\",\"item1Rate\",\"item1Amount\",\"item2Desc\",\"item2Qty\",\"item2Unit\",\"item2Rate\",\"item2Amount\",\"item3Desc\",\"item3Qty\",\"item3Unit\",\"item3Rate\",\"item3Amount\",\"gstRate\",\"subtotal\",\"taxableValue\",\"cgstAmount\",\"sgstAmount\",\"igstAmount\",\"grandTotal\",\"amountInWords\",\"unmatchedItems\"]"
+          },
+          "schema": [
+            {
+              "id": "spreadsheetId",
+              "displayName": "spreadsheetId",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "tabName",
+              "displayName": "tabName",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "expectedColumnsJson",
+              "displayName": "expectedColumnsJson",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "8a0302f0-c9bf-4c96-9009-845bf4a85684",
+      "name": "Parse Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const start = $('Start').item.json;\nconst data = JSON.parse(start.dataJson);\nreturn [{ json: data }];"
+      }
+    },
+    {
+      "id": "ea7af4eb-614c-422b-92ce-6c41b0b9d44a",
+      "name": "Append Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "leadId": "={{ $json.leadId }}",
+            "createdAt": "={{ $json.createdAt }}",
+            "source": "={{ $json.source }}",
+            "name": "={{ $json.name }}",
+            "email": "={{ $json.email }}",
+            "company": "={{ $json.company }}",
+            "requirement": "={{ $json.requirement }}",
+            "quantity": "={{ $json.quantity }}",
+            "neededBy": "={{ $json.neededBy }}",
+            "buyerState": "={{ $json.buyerState }}",
+            "deliveryLocation": "={{ $json.deliveryLocation }}",
+            "notes": "={{ $json.notes }}",
+            "item1Desc": "={{ $json.items[0] ? $json.items[0].desc : '' }}",
+            "item1Qty": "={{ $json.items[0] ? $json.items[0].qty : '' }}",
+            "item1Unit": "={{ $json.items[0] ? ($json.items[0].unit || 'Nos') : '' }}",
+            "item2Desc": "={{ $json.items[1] ? $json.items[1].desc : '' }}",
+            "item2Qty": "={{ $json.items[1] ? $json.items[1].qty : '' }}",
+            "item2Unit": "={{ $json.items[1] ? ($json.items[1].unit || 'Nos') : '' }}",
+            "item3Desc": "={{ $json.items[2] ? $json.items[2].desc : '' }}",
+            "item3Qty": "={{ $json.items[2] ? $json.items[2].qty : '' }}",
+            "item3Unit": "={{ $json.items[2] ? ($json.items[2].unit || 'Nos') : '' }}",
+            "status": "NEW",
+            "followupCount": 0,
+            "automationPaused": "false"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "createdAt",
+              "displayName": "createdAt",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "requirement",
+              "displayName": "requirement",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "quantity",
+              "displayName": "quantity",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "neededBy",
+              "displayName": "neededBy",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "buyerState",
+              "displayName": "buyerState",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "deliveryLocation",
+              "displayName": "deliveryLocation",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item1Desc",
+              "displayName": "item1Desc",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item1Qty",
+              "displayName": "item1Qty",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item1Unit",
+              "displayName": "item1Unit",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item2Desc",
+              "displayName": "item2Desc",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item2Qty",
+              "displayName": "item2Qty",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item2Unit",
+              "displayName": "item2Unit",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item3Desc",
+              "displayName": "item3Desc",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item3Qty",
+              "displayName": "item3Qty",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item3Unit",
+              "displayName": "item3Unit",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "followupCount",
+              "displayName": "followupCount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "automationPaused",
+              "displayName": "automationPaused",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "c64b8b67-0566-47da-98f3-5f64c2720014",
+      "name": "Build Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const data = $('Parse Input').item.json;\nreturn [{ json: { ok: true, nextStatus: 'NEW', error: '', dataJson: JSON.stringify(data) } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Call HeaderGuard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call HeaderGuard": {
+      "main": [
+        [
+          {
+            "node": "Parse Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Input": {
+      "main": [
+        [
+          {
+            "node": "Append Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Row": {
+      "main": [
+        [
+          {
+            "node": "Build Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

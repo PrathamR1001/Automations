@@ -1,0 +1,180 @@
+{
+  "name": "DEMO-Validate",
+  "description": "Stage 1 of the DEMO spine: checks honeypot, required fields, and same-email+requirement-within-24h duplicates. Rejects without writing a row (honeypot/duplicate silently discarded; genuine validation errors returned as ok:false).",
+  "nodes": [
+    {
+      "id": "6cfcc53f-d3e2-4ce6-9602-a7a1072e748a",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "leadId",
+              "type": "string"
+            },
+            {
+              "name": "configJson",
+              "type": "string"
+            },
+            {
+              "name": "dataJson",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b58f198f-148e-414d-871c-d01ed9427b5f",
+      "name": "Call HeaderGuard",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WORKFLOW_ID_DEMO_HEADERGUARD"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "spreadsheetId": "YOUR_SHEET_ID",
+            "tabName": "Register",
+            "expectedColumnsJson": "[\"leadId\",\"createdAt\",\"source\",\"name\",\"email\",\"company\",\"requirement\",\"quantity\",\"neededBy\",\"priceMatch\",\"missingInfo\",\"quoteNumber\",\"quoteAmount\",\"quotePdfUrl\",\"status\",\"approvalToken\",\"approvedAt\",\"speedSeconds\",\"nextFollowupDue\",\"lastFollowupAt\",\"followupCount\",\"automationPaused\",\"pausedReason\",\"notes\",\"draftSeconds\",\"buyerState\",\"deliveryLocation\",\"item1Desc\",\"item1Qty\",\"item1Unit\",\"item1Rate\",\"item1Amount\",\"item2Desc\",\"item2Qty\",\"item2Unit\",\"item2Rate\",\"item2Amount\",\"item3Desc\",\"item3Qty\",\"item3Unit\",\"item3Rate\",\"item3Amount\",\"gstRate\",\"subtotal\",\"taxableValue\",\"cgstAmount\",\"sgstAmount\",\"igstAmount\",\"grandTotal\",\"amountInWords\",\"unmatchedItems\"]"
+          },
+          "schema": [
+            {
+              "id": "spreadsheetId",
+              "displayName": "spreadsheetId",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "tabName",
+              "displayName": "tabName",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "expectedColumnsJson",
+              "displayName": "expectedColumnsJson",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "2096eac8-7288-4822-addb-081dc2ff99ca",
+      "name": "Read Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "b1b8e179-6b8f-4366-8bf4-e3b3651eef12",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const start = $('Start').item.json;\nconst data = JSON.parse(start.dataJson);\nconst rows = $input.all().map(i => i.json);\n\nif (data.hp) {\n  return [{ json: { ok: true, nextStatus: 'DISCARDED', error: '', dataJson: '{}' } }];\n}\n\nconst companyName = data.companyName || data.company || '';\nconst contactName = data.contactName || data.name || '';\nconst email = data.email || '';\nconst buyerState = data.buyerState || '';\nconst deliveryLocation = data.deliveryLocation || '';\nconst notes = data.notes || '';\n\nlet items = Array.isArray(data.items) ? data.items : [];\nif (items.length === 0 && data.requirement) {\n  items = [{ desc: data.requirement, qty: Number(data.quantity) || 1, unit: 'Nos' }];\n}\n\nconst errors = [];\nif (!companyName.trim()) errors.push('companyName');\nif (!contactName.trim()) errors.push('contactName');\nif (!email.trim()) errors.push('email');\nif (items.length === 0 || items.length > 3) {\n  errors.push('items');\n} else {\n  const badItem = items.some(it => !it.desc || !String(it.desc).trim() || !Number.isInteger(Number(it.qty)) || Number(it.qty) <= 0);\n  if (badItem) errors.push('items');\n}\nif (errors.length > 0) {\n  return [{ json: { ok: false, nextStatus: '', error: 'Missing or invalid field(s): ' + errors.join(', '), dataJson: '{}' } }];\n}\n\nconst dedupKey = items.map(it => String(it.desc).trim().toLowerCase()).join('|');\nconst now = new Date();\nconst dayMs = 24 * 60 * 60 * 1000;\nconst isDup = rows.some(r => {\n  if (!r.email || !r.createdAt) return false;\n  if (String(r.email).toLowerCase() !== email.toLowerCase()) return false;\n  const created = new Date(r.createdAt);\n  if ((now.getTime() - created.getTime()) >= dayMs) return false;\n  const existingKey = [r.item1Desc, r.item2Desc, r.item3Desc].filter(Boolean).map(d => String(d).trim().toLowerCase()).join('|');\n  return existingKey === dedupKey;\n});\nif (isDup) {\n  return [{ json: { ok: true, nextStatus: 'DISCARDED', error: '', dataJson: '{}' } }];\n}\n\nconst itemsSummary = items.map(it => it.desc + ' x' + it.qty).join(', ');\n\nconst result = {\n  leadId: start.leadId,\n  createdAt: now.toISOString(),\n  source: data.source || 'site',\n  name: contactName,\n  email: email,\n  company: companyName,\n  requirement: itemsSummary,\n  quantity: '',\n  neededBy: data.neededBy || '',\n  buyerState: buyerState,\n  deliveryLocation: deliveryLocation,\n  notes: notes,\n  items: items\n};\nreturn [{ json: { ok: true, nextStatus: 'NEW', error: '', dataJson: JSON.stringify(result) } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Call HeaderGuard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call HeaderGuard": {
+      "main": [
+        [
+          {
+            "node": "Read Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Register": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

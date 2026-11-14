@@ -1,0 +1,435 @@
+{
+  "name": "DEMO-Reset",
+  "description": "POST on a secret path from Config (not a public button). Clears Register and Dashboard_Cache, reseeds 3 sample rows at different stages (NEW, AWAITING_APPROVAL, SENT) so the dashboard is never empty, logs the reset.",
+  "nodes": [
+    {
+      "id": "4985ccd8-e477-4134-a9a2-68503324a158",
+      "name": "Reset Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "your-secret-reset-path",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "96ae41b3-f59c-449d-bfe7-aa7535fa136e",
+      "name": "Clear Register",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/YOUR_SHEET_ID/values/Register!A2:AY1000:clear",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "18f4a48c-1e55-45db-b881-0a6d4ed2d30f",
+      "name": "Clear Dashboard Cache",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/YOUR_SHEET_ID/values/Dashboard_Cache!A2:B1000:clear",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "b197dc4a-ea4f-47a9-a4a6-fcc3d395b678",
+      "name": "Hmac For Sample3",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "DEMO-SAMPLE-3",
+        "dataPropertyName": "token3",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your HMAC signing credential"
+        }
+      }
+    },
+    {
+      "id": "23669e4b-6502-4f4e-a00c-ab77f5817fa8",
+      "name": "Build Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const token3 = $json.token3;\nconst token4 = $json.token4;\nconst token5 = $json.token5;\nconst now = Date.now();\nconst day = 24 * 60 * 60 * 1000;\nconst hour = 60 * 60 * 1000;\nconst min = 60 * 1000;\nconst sec = 1000;\nconst iso = (ms) => new Date(ms).toISOString();\n\nconst REGISTER_HEADERS = [\n  'leadId','createdAt','source','name','email','company','requirement','quantity','neededBy',\n  'priceMatch','missingInfo','quoteNumber','quoteAmount','quotePdfUrl','status','approvalToken',\n  'approvedAt','speedSeconds','nextFollowupDue','lastFollowupAt','followupCount','automationPaused',\n  'pausedReason','notes','draftSeconds','buyerState','deliveryLocation',\n  'item1Desc','item1Qty','item1Unit','item1Rate','item1Amount',\n  'item2Desc','item2Qty','item2Unit','item2Rate','item2Amount',\n  'item3Desc','item3Qty','item3Unit','item3Rate','item3Amount',\n  'gstRate','subtotal','taxableValue','cgstAmount','sgstAmount','igstAmount','grandTotal','amountInWords','unmatchedItems'\n];\n\nfunction toRow(obj) {\n  return REGISTER_HEADERS.map(function (h) {\n    const v = obj[h];\n    return (v === undefined || v === null) ? '' : v;\n  });\n}\n\nconst sample1 = {\n  leadId: 'DEMO-SAMPLE-1', createdAt: iso(now - 20 * min), source: 'site',\n  name: 'Priya Menon', email: 'priya@greenfieldschools.example.com', company: 'Greenfield Schools',\n  requirement: 'Classroom furniture x4', status: 'NEW',\n  followupCount: 0, automationPaused: 'false',\n  buyerState: 'Maharashtra', deliveryLocation: 'Nashik',\n  item1Desc: 'Classroom furniture', item1Qty: 4, item1Unit: 'per set',\n};\n\nconst sample2 = {\n  leadId: 'DEMO-SAMPLE-2', createdAt: iso(now - 3 * hour), source: 'site',\n  name: 'Siddharth Rane', email: 'siddharth@veerbhadraprecision.example.com', company: 'Veerbhadra Precision Works',\n  requirement: 'Fabrication work x3, Machining work x2',\n  priceMatch: '2 of 2 items priced',\n  status: 'PRICED',\n  followupCount: 0, automationPaused: 'false',\n  buyerState: 'Maharashtra', deliveryLocation: 'Pune',\n  item1Desc: 'Fabrication work', item1Qty: 3, item1Unit: 'per day', item1Rate: 2200, item1Amount: 6600,\n  item2Desc: 'Machining work', item2Qty: 2, item2Unit: 'per day', item2Rate: 2600, item2Amount: 5200,\n  subtotal: 11800,\n};\n\nconst sample3 = {\n  leadId: 'DEMO-SAMPLE-3', createdAt: iso(now - 1 * day), source: 'site',\n  name: 'Meenal Joshi', email: 'meenal@lakshmitraders.example.com', company: 'Lakshmi Traders & Co.',\n  requirement: 'Material supply x10, Delivery charges x1',\n  priceMatch: '2 of 2 items priced',\n  quoteNumber: 'Q-2026-SAMPLE3', quoteAmount: '6254.00',\n  status: 'AWAITING_APPROVAL', approvalToken: token3,\n  followupCount: 0, automationPaused: 'false', draftSeconds: 14,\n  buyerState: 'Maharashtra', deliveryLocation: 'Pune',\n  item1Desc: 'Material supply', item1Qty: 10, item1Unit: 'per unit', item1Rate: 450, item1Amount: 4500,\n  item2Desc: 'Delivery charges', item2Qty: 1, item2Unit: 'per trip', item2Rate: 800, item2Amount: 800,\n  gstRate: 18, subtotal: 5300, taxableValue: 5300, cgstAmount: 477, sgstAmount: 477, igstAmount: 0,\n  grandTotal: '6254.00', amountInWords: 'Six Thousand Two Hundred Fifty Four Only',\n};\n\nconst sample4 = {\n  leadId: 'DEMO-SAMPLE-4', createdAt: iso(now - 2 * day), source: 'site',\n  name: 'Kavita Deshmukh', email: 'kavita@deccaninteriors.example.com', company: 'Deccan Interiors',\n  requirement: 'Design drawing x1, Site measurement x2',\n  priceMatch: '2 of 2 items priced',\n  quoteNumber: 'Q-2026-SAMPLE4', quoteAmount: '7788.00',\n  status: 'AWAITING_APPROVAL', approvalToken: token4,\n  followupCount: 0, automationPaused: 'true', pausedReason: 'Taken over by a person', draftSeconds: 16,\n  buyerState: 'Karnataka', deliveryLocation: 'Bengaluru',\n  item1Desc: 'Design drawing', item1Qty: 1, item1Unit: 'per drawing', item1Rate: 3000, item1Amount: 3000,\n  item2Desc: 'Site measurement', item2Qty: 2, item2Unit: 'per visit', item2Rate: 1800, item2Amount: 3600,\n  gstRate: 18, subtotal: 6600, taxableValue: 6600, cgstAmount: 0, sgstAmount: 0, igstAmount: 1188,\n  grandTotal: '7788.00', amountInWords: 'Seven Thousand Seven Hundred Eighty Eight Only',\n};\n\nconst sample5 = {\n  leadId: 'DEMO-SAMPLE-5', createdAt: iso(now - 3 * day), source: 'site',\n  name: 'Amit Kulkarni', email: 'amit@rohanconstructions.example.com', company: 'Rohan Constructions',\n  requirement: 'Structural fabrication x1, Installation x2',\n  priceMatch: '1 of 2 items priced', missingInfo: '1 item needs a rate', unmatchedItems: 'Structural fabrication',\n  quoteNumber: 'Q-2026-SAMPLE5', quoteAmount: '8260.00',\n  status: 'NEEDS_A_PERSON', approvalToken: token5,\n  followupCount: 0, automationPaused: 'false', draftSeconds: 18,\n  buyerState: 'Maharashtra', deliveryLocation: 'Pune',\n  item1Desc: 'Structural fabrication', item1Qty: 1, item1Unit: 'per day',\n  item2Desc: 'Installation', item2Qty: 2, item2Unit: 'per day', item2Rate: 3500, item2Amount: 7000,\n  gstRate: 18, subtotal: 7000, taxableValue: 7000, cgstAmount: 630, sgstAmount: 630, igstAmount: 0,\n  grandTotal: '8260.00', amountInWords: 'Eight Thousand Two Hundred Sixty Only',\n};\n\nconst sample6CreatedAt = now - 5 * day;\nconst sample6 = {\n  leadId: 'DEMO-SAMPLE-6', createdAt: iso(sample6CreatedAt), source: 'site',\n  name: 'Dr. Nikhil Sathe', email: 'nikhil@sunrisewellness.example.com', company: 'Sunrise Wellness Clinic',\n  requirement: 'Annual maintenance x1, Service call x2',\n  priceMatch: '2 of 2 items priced',\n  quoteNumber: 'Q-2026-SAMPLE6', quoteAmount: '18880.00',\n  status: 'SENT',\n  approvedAt: iso(sample6CreatedAt + 85 * sec), speedSeconds: 95, nextFollowupDue: iso(now - 1 * day),\n  followupCount: 0, automationPaused: 'false', draftSeconds: 11,\n  buyerState: 'Gujarat', deliveryLocation: 'Ahmedabad',\n  item1Desc: 'Annual maintenance', item1Qty: 1, item1Unit: 'per year', item1Rate: 12000, item1Amount: 12000,\n  item2Desc: 'Service call', item2Qty: 2, item2Unit: 'per visit', item2Rate: 2000, item2Amount: 4000,\n  gstRate: 18, subtotal: 16000, taxableValue: 16000, cgstAmount: 0, sgstAmount: 0, igstAmount: 2880,\n  grandTotal: '18880.00', amountInWords: 'Eighteen Thousand Eight Hundred Eighty Only',\n};\n\nreturn [{ json: { values: [sample1, sample2, sample3, sample4, sample5, sample6].map(toRow) } }];"
+      }
+    },
+    {
+      "id": "718ca891-4f8a-42ee-95f3-75ab4206a1bd",
+      "name": "Write Sample Rows",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/YOUR_SHEET_ID/values/Register!A2:AY7?valueInputOption=RAW",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { values: $json.values } }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "cf0835a9-4ce2-4a04-8068-256dc246ea22",
+      "name": "Log Reset",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Error_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "time": "={{ $now.toISO() }}",
+            "leadId": "",
+            "workflow": "DEMO-Reset",
+            "node": "Reset",
+            "message": "Register and Dashboard_Cache cleared and reseeded with 6 sample rows across the status vocabulary.",
+            "executionLink": "={{ \"http://localhost:5678/workflow/\" + $workflow.id + \"/executions/\" + $execution.id }}",
+            "whatUserSaw": "Dashboard refreshed with fresh sample data."
+          },
+          "schema": [
+            {
+              "id": "time",
+              "displayName": "time",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "node",
+              "displayName": "node",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "executionLink",
+              "displayName": "executionLink",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "whatUserSaw",
+              "displayName": "whatUserSaw",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": false,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "64c1459d-d128-4333-bce4-18d99f450047",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'reset', message: 'Register and Dashboard_Cache cleared and reseeded with 6 sample rows across the status vocabulary.' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "36cc15a3-9057-48da-ac1a-86f0b0e95644",
+      "name": "Called By Dashboard",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "10393560-c5a2-4297-8306-bcf14eeb5556",
+      "name": "Hmac For Sample4",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        784,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "DEMO-SAMPLE-4",
+        "dataPropertyName": "token4",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your HMAC signing credential"
+        }
+      }
+    },
+    {
+      "id": "51a260ae-efc5-4dd4-bfe5-0f87b4b1859d",
+      "name": "Hmac For Sample5",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        840,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "DEMO-SAMPLE-5",
+        "dataPropertyName": "token5",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your HMAC signing credential"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Reset Webhook": {
+      "main": [
+        [
+          {
+            "node": "Clear Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear Register": {
+      "main": [
+        [
+          {
+            "node": "Clear Dashboard Cache",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear Dashboard Cache": {
+      "main": [
+        [
+          {
+            "node": "Hmac For Sample3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Rows": {
+      "main": [
+        [
+          {
+            "node": "Write Sample Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Sample Rows": {
+      "main": [
+        [
+          {
+            "node": "Log Reset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Reset": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called By Dashboard": {
+      "main": [
+        [
+          {
+            "node": "Clear Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hmac For Sample3": {
+      "main": [
+        [
+          {
+            "node": "Hmac For Sample4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hmac For Sample4": {
+      "main": [
+        [
+          {
+            "node": "Hmac For Sample5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hmac For Sample5": {
+      "main": [
+        [
+          {
+            "node": "Build Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

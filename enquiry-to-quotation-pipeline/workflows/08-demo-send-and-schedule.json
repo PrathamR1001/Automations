@@ -1,0 +1,279 @@
+{
+  "name": "DEMO-SendAndSchedule",
+  "description": "Stage 6 of the DEMO spine: on approval, emails the quote to the submitter, writes approvedAt/speedSeconds/nextFollowupDue (+3 days)/status=SENT (column-scoped).",
+  "nodes": [
+    {
+      "id": "29656588-502d-4ead-ab2e-f75d3f5e1e7a",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "leadId",
+              "type": "string"
+            },
+            {
+              "name": "configJson",
+              "type": "string"
+            },
+            {
+              "name": "dataJson",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fad226d7-844e-4324-88f6-cfbc84491e13",
+      "name": "Compute",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const start = $('Start').item.json;\nconst data = JSON.parse(start.dataJson);\nconst config = JSON.parse(start.configJson);\nconst now = new Date();\nconst created = new Date(data.createdAt);\nconst speedSeconds = Math.max(0, Math.round((now.getTime() - created.getTime()) / 1000));\nconst delayDays = Number(config.followUpDelayDays) || 3;\nconst nextFollowupDue = new Date(now.getTime() + delayDays * 24 * 60 * 60 * 1000);\ndata.approvedAt = now.toISOString();\ndata.speedSeconds = speedSeconds;\ndata.nextFollowupDue = nextFollowupDue.toISOString();\nconst m = String(data.quotePdfUrl || '').match(/\\/d\\/([^/]+)/);\nconst pdfFileId = m ? m[1] : '';\nreturn [{ json: {\n  leadId: start.leadId,\n  approvedAt: data.approvedAt,\n  speedSeconds: speedSeconds,\n  nextFollowupDue: data.nextFollowupDue,\n  email: data.email,\n  name: data.name,\n  company: data.company,\n  quoteNumber: data.quoteNumber,\n  quoteAmount: data.quoteAmount,\n  quotePdfUrl: data.quotePdfUrl,\n  pdfFileId: pdfFileId,\n  projectName: config.projectName,\n  dataJson: JSON.stringify(data)\n} }];"
+      }
+    },
+    {
+      "id": "7c90ee84-27c4-424d-afa1-a0d0e4af4b5b",
+      "name": "Update Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "leadId"
+          ],
+          "value": {
+            "leadId": "={{ $json.leadId }}",
+            "approvedAt": "={{ $json.approvedAt }}",
+            "speedSeconds": "={{ $json.speedSeconds }}",
+            "nextFollowupDue": "={{ $json.nextFollowupDue }}",
+            "status": "SENT"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "approvedAt",
+              "displayName": "approvedAt",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "speedSeconds",
+              "displayName": "speedSeconds",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "nextFollowupDue",
+              "displayName": "nextFollowupDue",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "85998dd1-0aa3-43d1-b016-63fe75f5b629",
+      "name": "Send Quote Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Compute').item.json.email }}",
+        "subject": "={{ \"Your quotation \" + $('Compute').item.json.quoteNumber + \" from \" + $('Compute').item.json.projectName }}",
+        "emailType": "html",
+        "message": "={{ \"<p>Hi \" + $('Compute').item.json.name + \",</p><p>Thank you for your enquiry. Quote \" + $('Compute').item.json.quoteNumber + \" — indicative total ₹\" + $('Compute').item.json.quoteAmount + \" — is attached.</p><p style='color:#888;font-size:12px'>Sample data. This is a demonstration quotation, not a real offer.</p>\" }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "ece555ee-d1b9-4afd-b079-76a6da379b07",
+      "name": "Build Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const c = $('Compute').item.json;\nreturn [{ json: { ok: true, nextStatus: 'SENT', error: '', dataJson: c.dataJson } }];"
+      }
+    },
+    {
+      "id": "ed52db32-3157-4ca5-a597-4b5558f14454",
+      "name": "Download PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        650,
+        0
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Compute').item.json.pdfFileId }}"
+        },
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Compute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute": {
+      "main": [
+        [
+          {
+            "node": "Update Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Quote Email": {
+      "main": [
+        [
+          {
+            "node": "Build Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Register": {
+      "main": [
+        [
+          {
+            "node": "Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Send Quote Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

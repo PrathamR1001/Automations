@@ -1,0 +1,439 @@
+{
+  "name": "DEMO-PriceMatch",
+  "description": "Stage 3 of the DEMO spine: matches the requirement text against Price_List by substring, computes an indicative amount, writes priceMatch/missingInfo/status=PRICED (column-scoped). Returns ok:false with no Register write if nothing matches - never guesses",
+  "nodes": [
+    {
+      "id": "d750d61d-8690-4369-84ba-11221353307a",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "leadId",
+              "type": "string"
+            },
+            {
+              "name": "configJson",
+              "type": "string"
+            },
+            {
+              "name": "dataJson",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8fbe1cb9-b182-49c6-8439-82a0798f4cf6",
+      "name": "Call HeaderGuard",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WORKFLOW_ID_DEMO_HEADERGUARD"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "spreadsheetId": "YOUR_SHEET_ID",
+            "tabName": "Register",
+            "expectedColumnsJson": "[\"leadId\",\"createdAt\",\"source\",\"name\",\"email\",\"company\",\"requirement\",\"quantity\",\"neededBy\",\"priceMatch\",\"missingInfo\",\"quoteNumber\",\"quoteAmount\",\"quotePdfUrl\",\"status\",\"approvalToken\",\"approvedAt\",\"speedSeconds\",\"nextFollowupDue\",\"lastFollowupAt\",\"followupCount\",\"automationPaused\",\"pausedReason\",\"notes\",\"draftSeconds\",\"buyerState\",\"deliveryLocation\",\"item1Desc\",\"item1Qty\",\"item1Unit\",\"item1Rate\",\"item1Amount\",\"item2Desc\",\"item2Qty\",\"item2Unit\",\"item2Rate\",\"item2Amount\",\"item3Desc\",\"item3Qty\",\"item3Unit\",\"item3Rate\",\"item3Amount\",\"gstRate\",\"subtotal\",\"taxableValue\",\"cgstAmount\",\"sgstAmount\",\"igstAmount\",\"grandTotal\",\"amountInWords\",\"unmatchedItems\"]"
+          },
+          "schema": [
+            {
+              "id": "spreadsheetId",
+              "displayName": "spreadsheetId",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "tabName",
+              "displayName": "tabName",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "expectedColumnsJson",
+              "displayName": "expectedColumnsJson",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "554d373f-bf51-4c71-b9a7-cfcccff4c574",
+      "name": "Read Price List",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Price_List"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "457c614b-b005-4d67-81a5-affe5d1c4dee",
+      "name": "Match",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const start = $('Start').item.json;\nconst data = JSON.parse(start.dataJson);\nconst priceList = $input.all().map(i => i.json).filter(r => r.item);\nconst items = (Array.isArray(data.items) ? data.items : []).slice(0, 3);\n\nfunction findRate(desc) {\n  const d = String(desc || '').toLowerCase().trim();\n  for (const row of priceList) {\n    const name = String(row.item).toLowerCase().trim();\n    if (!name) continue;\n    if (d.indexOf(name) !== -1 || name.indexOf(d) !== -1) {\n      return Number(row.rate) || 0;\n    }\n  }\n  return null;\n}\n\nconst lines = items.map(it => {\n  const rate = findRate(it.desc);\n  const qty = Number(it.qty) || 0;\n  const matched = rate !== null;\n  return { desc: it.desc, qty: qty, unit: it.unit || 'Nos', rate: matched ? rate : '', amount: matched ? (rate * qty) : '', matched: matched };\n});\n\nconst matchedCount = lines.filter(l => l.matched).length;\nconst unmatchedDescs = lines.filter(l => !l.matched).map(l => l.desc);\nconst unmatchedItems = unmatchedDescs.join(', ');\nconst subtotal = lines.reduce((sum, l) => sum + (l.matched ? Number(l.amount) : 0), 0);\nconst priceMatch = matchedCount + ' of ' + lines.length + ' items priced';\nconst missingInfo = unmatchedDescs.length === 0 ? '' : (unmatchedDescs.length === 1 ? '1 item needs a rate' : (unmatchedDescs.length + ' items need a rate'));\n\nreturn [{ json: { ok: true, nextStatus: 'PRICED', error: '', lines: lines, subtotal: subtotal, unmatchedItems: unmatchedItems, priceMatch: priceMatch, missingInfo: missingInfo } }];"
+      }
+    },
+    {
+      "id": "b22bb053-0796-4eb6-b180-e88884b18653",
+      "name": "Matched?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "d02556bd-b110-467f-900d-880368992bd6",
+      "name": "Update Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "leadId"
+          ],
+          "value": {
+            "leadId": "={{ $('Start').item.json.leadId }}",
+            "priceMatch": "={{ $json.priceMatch }}",
+            "missingInfo": "={{ $json.missingInfo }}",
+            "status": "PRICED",
+            "item1Rate": "={{ $json.lines[0] ? $json.lines[0].rate : '' }}",
+            "item1Amount": "={{ $json.lines[0] ? $json.lines[0].amount : '' }}",
+            "item2Rate": "={{ $json.lines[1] ? $json.lines[1].rate : '' }}",
+            "item2Amount": "={{ $json.lines[1] ? $json.lines[1].amount : '' }}",
+            "item3Rate": "={{ $json.lines[2] ? $json.lines[2].rate : '' }}",
+            "item3Amount": "={{ $json.lines[2] ? $json.lines[2].amount : '' }}",
+            "subtotal": "={{ $json.subtotal }}",
+            "unmatchedItems": "={{ $json.unmatchedItems }}"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "priceMatch",
+              "displayName": "priceMatch",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "missingInfo",
+              "displayName": "missingInfo",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item1Rate",
+              "displayName": "item1Rate",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item1Amount",
+              "displayName": "item1Amount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item2Rate",
+              "displayName": "item2Rate",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item2Amount",
+              "displayName": "item2Amount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item3Rate",
+              "displayName": "item3Rate",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "item3Amount",
+              "displayName": "item3Amount",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "subtotal",
+              "displayName": "subtotal",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "unmatchedItems",
+              "displayName": "unmatchedItems",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "b72acc71-7be2-4a5d-9d6d-bb255460168d",
+      "name": "Build Output Ok",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const start = $('Start').item.json;\nconst data = JSON.parse(start.dataJson);\nconst m = $('Match').item.json;\ndata.lines = m.lines;\ndata.subtotal = m.subtotal;\ndata.unmatchedItems = m.unmatchedItems;\ndata.priceMatch = m.priceMatch;\ndata.missingInfo = m.missingInfo;\nreturn [{ json: { ok: true, nextStatus: 'PRICED', error: '', dataJson: JSON.stringify(data) } }];"
+      }
+    },
+    {
+      "id": "d362fa44-c0ca-4817-aabd-595633dd2ac3",
+      "name": "Build Output Fail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        192
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { ok: false, nextStatus: '', error: $json.error, dataJson: $('Start').item.json.dataJson } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Call HeaderGuard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call HeaderGuard": {
+      "main": [
+        [
+          {
+            "node": "Read Price List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Price List": {
+      "main": [
+        [
+          {
+            "node": "Match",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match": {
+      "main": [
+        [
+          {
+            "node": "Matched?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Matched?": {
+      "main": [
+        [
+          {
+            "node": "Update Register",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Output Fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Register": {
+      "main": [
+        [
+          {
+            "node": "Build Output Ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

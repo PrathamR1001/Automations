@@ -1,0 +1,383 @@
+{
+  "name": "DEMO-ApproveReceiver",
+  "description": "Receives the owner's Approve-link click (GET, leadId+token). Verifies the HMAC token, checks the row is still AWAITING_APPROVAL, then calls DEMO-SendAndSchedule. Shows a plain confirmation or error page.",
+  "nodes": [
+    {
+      "id": "077db1af-1de6-4433-ae0b-9c27d3e1da4d",
+      "name": "Approve Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "demo-approve",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "e0a518fc-d7cb-4b9a-8579-35bd38dd9c59",
+      "name": "Read Register Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "leadId",
+              "lookupValue": "={{ $json.query.leadId }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "2d36b0de-c6af-4401-bdde-7d3b5938eb1c",
+      "name": "Read Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Config"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "e9d6615a-6450-468b-93e0-d581528aabda",
+      "name": "Verify And Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const webhook = $('Approve Webhook').item.json;\nconst leadId = webhook.query.leadId;\nconst suppliedToken = webhook.query.token;\nconst expectedToken = $json.token;\nconst rows = $('Read Register Row').all().map(i => i.json);\nconst row = rows[0];\nconst configRows = $('Read Config').all().map(i => i.json);\nconst configObj = {};\nconfigRows.forEach(r => { configObj[r.key] = r.value; });\n\nif (!row || !leadId) {\n  return [{ json: { outcome: 'not_found' } }];\n}\n\nif (suppliedToken !== expectedToken) {\n  return [{ json: { outcome: 'invalid' } }];\n}\n\nif (row.status !== 'AWAITING_APPROVAL' && row.status !== 'NEEDS_A_PERSON') {\n  return [{ json: { outcome: 'already_done', status: row.status, company: row.company } }];\n}\n\nconst data = {\n  leadId: row.leadId, createdAt: row.createdAt, source: row.source, name: row.name, email: row.email,\n  company: row.company, requirement: row.requirement, quantity: row.quantity, neededBy: row.neededBy,\n  priceMatch: row.priceMatch, missingInfo: row.missingInfo, quoteNumber: row.quoteNumber,\n  quoteAmount: row.quoteAmount, quotePdfUrl: row.quotePdfUrl, approvalToken: row.approvalToken, draftSeconds: row.draftSeconds,\n  buyerState: row.buyerState, deliveryLocation: row.deliveryLocation, notes: row.notes,\n  item1Desc: row.item1Desc, item1Qty: row.item1Qty, item1Unit: row.item1Unit, item1Rate: row.item1Rate, item1Amount: row.item1Amount,\n  item2Desc: row.item2Desc, item2Qty: row.item2Qty, item2Unit: row.item2Unit, item2Rate: row.item2Rate, item2Amount: row.item2Amount,\n  item3Desc: row.item3Desc, item3Qty: row.item3Qty, item3Unit: row.item3Unit, item3Rate: row.item3Rate, item3Amount: row.item3Amount,\n  gstRate: row.gstRate, subtotal: row.subtotal, taxableValue: row.taxableValue, cgstAmount: row.cgstAmount, sgstAmount: row.sgstAmount,\n  igstAmount: row.igstAmount, grandTotal: row.grandTotal, amountInWords: row.amountInWords, unmatchedItems: row.unmatchedItems\n};\n\nreturn [{ json: { outcome: 'approved', leadId: leadId, dataJson: JSON.stringify(data), configJson: JSON.stringify(configObj), company: row.company, quoteNumber: row.quoteNumber } }];"
+      }
+    },
+    {
+      "id": "9735705e-afc8-41e7-b9f5-91e86b2796ef",
+      "name": "Is Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.outcome }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "approved"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "d9a27a38-fa9e-4f25-8f5f-e13e07115797",
+      "name": "Call SendAndSchedule",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WORKFLOW_ID_DEMO_SENDANDSCHEDULE"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "leadId": "={{ $json.leadId }}",
+            "configJson": "={{ $json.configJson }}",
+            "dataJson": "={{ $json.dataJson }}"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "configJson",
+              "displayName": "configJson",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "dataJson",
+              "displayName": "dataJson",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "e180c693-93c1-451f-a279-3443563caa2d",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ \"<html><body style='font-family:sans-serif;max-width:480px;margin:60px auto;text-align:center'><h2>Approved</h2><p>Quote \" + $('Verify And Decide').item.json.quoteNumber + \" has been sent to \" + $('Verify And Decide').item.json.company + \".</p><p style='color:#888;font-size:12px'>Sample data. Demonstration pipeline.</p></body></html>\" }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dfc5617f-6636-480c-9ed1-3083c2ff9c43",
+      "name": "Respond Not Approved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        192
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.outcome === 'already_done' ? (\"<html><body style='font-family:sans-serif;max-width:480px;margin:60px auto;text-align:center'><h2>Already handled</h2><p>This quote is already \" + $json.status + \".</p></body></html>\") : \"<html><body style='font-family:sans-serif;max-width:480px;margin:60px auto;text-align:center'><h2>Link not valid</h2><p>This approval link is invalid or no longer active.</p></body></html>\" }}",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "862cf6b7-abc6-45ba-bb66-4eebacd91923",
+      "name": "Extract LeadId",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        288
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const leadId = $('Approve Webhook').item.json.query.leadId || '';\nreturn [{ json: { leadId: leadId } }];"
+      }
+    },
+    {
+      "id": "b5f62943-3b90-4208-abef-71f0fe1c56a5",
+      "name": "Hmac",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        288
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.leadId }}",
+        "dataPropertyName": "token",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your HMAC signing credential"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Approve Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read Register Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Register Row": {
+      "main": [
+        [
+          {
+            "node": "Read Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify And Decide": {
+      "main": [
+        [
+          {
+            "node": "Is Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Approved?": {
+      "main": [
+        [
+          {
+            "node": "Call SendAndSchedule",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Not Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call SendAndSchedule": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Config": {
+      "main": [
+        [
+          {
+            "node": "Extract LeadId",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract LeadId": {
+      "main": [
+        [
+          {
+            "node": "Hmac",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hmac": {
+      "main": [
+        [
+          {
+            "node": "Verify And Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

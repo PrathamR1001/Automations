@@ -1,0 +1,273 @@
+{
+  "name": "DEMO-RequestApproval",
+  "description": "Stage 5 of the DEMO spine: emails the owner a one-line summary plus an HMAC-signed Approve link, writes approvalToken + status=AWAITING_APPROVAL (column-scoped).",
+  "nodes": [
+    {
+      "id": "79cda331-1c72-4bfa-a4ef-fc8fbc5b0292",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "leadId",
+              "type": "string"
+            },
+            {
+              "name": "configJson",
+              "type": "string"
+            },
+            {
+              "name": "dataJson",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1e72058e-c756-43cd-8d60-34a27c7c233e",
+      "name": "Build Token And Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const approveUrl = 'http://localhost:5678/webhook/demo-approve?leadId=' + encodeURIComponent($json.leadId) + '&token=' + $json.token;\nconst data = JSON.parse($json.dataJson);\ndata.approvalToken = $json.token;\nreturn [{ json: {\n  leadId: $json.leadId,\n  token: $json.token,\n  approveUrl: approveUrl,\n  ownerEmail: $json.ownerEmail,\n  projectName: $json.projectName,\n  company: $json.company,\n  name: $json.name,\n  requirement: $json.requirement,\n  quoteNumber: $json.quoteNumber,\n  quoteAmount: $json.quoteAmount,\n  unmatchedItems: $json.unmatchedItems,\n  priceMatch: $json.priceMatch,\n  missingInfo: $json.missingInfo,\n  nextStatus: $json.nextStatus,\n  dataJson: JSON.stringify(data)\n} }];"
+      }
+    },
+    {
+      "id": "51dd8497-14a5-4d4e-b0a4-c654918a88f9",
+      "name": "Update Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "leadId"
+          ],
+          "value": {
+            "leadId": "={{ $json.leadId }}",
+            "approvalToken": "={{ $json.token }}",
+            "status": "={{ $json.nextStatus }}"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "approvalToken",
+              "displayName": "approvalToken",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "83ea66de-6818-44d5-8d86-89eda43e47cf",
+      "name": "Send Approval Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Build Token And Link').item.json.ownerEmail }}",
+        "subject": "={{ \"[\" + $('Build Token And Link').item.json.projectName + \"] Quote ready for approval: \" + $('Build Token And Link').item.json.company + ($('Build Token And Link').item.json.unmatchedItems ? \" (needs a rate)\" : \"\") }}",
+        "emailType": "html",
+        "message": "={{ \"<p>\" + $('Build Token And Link').item.json.name + \" at \" + $('Build Token And Link').item.json.company + \" asked about: \" + $('Build Token And Link').item.json.requirement + \"</p><p><b>\" + $('Build Token And Link').item.json.priceMatch + ($('Build Token And Link').item.json.missingInfo ? ('. ' + $('Build Token And Link').item.json.missingInfo + '.') : '.') + \"</b></p><p>Quote \" + $('Build Token And Link').item.json.quoteNumber + \" — indicative total ₹\" + $('Build Token And Link').item.json.quoteAmount + \"</p><p><a href='\" + $('Build Token And Link').item.json.approveUrl + \"'>Approve and send to customer</a></p><p style='color:#888;font-size:12px'>Sample data. Demonstration pipeline.</p>\" }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "070daaca-8752-4058-b9b0-82279c4d648a",
+      "name": "Build Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const btl = $('Build Token And Link').item.json;\nreturn [{ json: { ok: true, nextStatus: 'AWAITING_APPROVAL', error: '', dataJson: btl.dataJson } }];"
+      }
+    },
+    {
+      "id": "5d198024-fbb2-47ef-ab43-8ddadfee324c",
+      "name": "Prep",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const start = $('Start').item.json;\nconst data = JSON.parse(start.dataJson);\nconst config = JSON.parse(start.configJson);\nreturn [{ json: {\n  leadId: start.leadId,\n  ownerEmail: config.ownerEmail,\n  projectName: config.projectName,\n  company: data.company,\n  name: data.name,\n  requirement: data.requirement,\n  quoteNumber: data.quoteNumber,\n  quoteAmount: data.quoteAmount,\n  unmatchedItems: data.unmatchedItems || '',\n  priceMatch: data.priceMatch || '',\n  missingInfo: data.missingInfo || '',\n  nextStatus: data.unmatchedItems ? 'NEEDS_A_PERSON' : 'AWAITING_APPROVAL',\n  dataJson: start.dataJson\n} }];"
+      }
+    },
+    {
+      "id": "18538de5-bc29-4500-889e-522d8d0cae03",
+      "name": "Hmac",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.leadId }}",
+        "dataPropertyName": "token",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your HMAC signing credential"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Build Token And Link": {
+      "main": [
+        [
+          {
+            "node": "Update Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Register": {
+      "main": [
+        [
+          {
+            "node": "Send Approval Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Approval Email": {
+      "main": [
+        [
+          {
+            "node": "Build Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Prep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep": {
+      "main": [
+        [
+          {
+            "node": "Hmac",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hmac": {
+      "main": [
+        [
+          {
+            "node": "Build Token And Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

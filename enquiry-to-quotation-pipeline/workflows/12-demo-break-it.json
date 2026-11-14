@@ -1,0 +1,371 @@
+{
+  "name": "DEMO-BreakIt",
+  "description": "GET leadId+stage. Deliberately marks the row NEEDS_A_PERSON, keeps every other field, calls DEMO-ErrorAlert, and shows a page making the \"nothing lost, a human was told\" trust point visible, not buried in a log.",
+  "nodes": [
+    {
+      "id": "51f69c9a-3587-44f5-8e97-f0a43b96731e",
+      "name": "Break Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "demo-breakit",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "f53141f4-d18b-4261-9d2e-a8b38f4b4206",
+      "name": "Read Register Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "leadId",
+              "lookupValue": "={{ $json.query.leadId }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "77bc78a6-5ef8-4fdb-bb2e-8144f73128e9",
+      "name": "Read Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Config"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "24d66826-4d94-48a3-a57b-a198bc143f97",
+      "name": "Mark Needs A Person",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Register"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "leadId"
+          ],
+          "value": {
+            "leadId": "={{ $('Break Webhook').item.json.query.leadId }}",
+            "status": "NEEDS_A_PERSON",
+            "pausedReason": "={{ \"Deliberately failed at stage '\" + $('Break Webhook').item.json.query.stage + \"' for demo purposes.\" }}"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "pausedReason",
+              "displayName": "pausedReason",
+              "type": "string",
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Your Google account"
+        }
+      }
+    },
+    {
+      "id": "bcd2ec0b-fd7f-4342-a074-5d8664957b4d",
+      "name": "Build Alert Inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const webhook = $('Break Webhook').item.json;\nconst rows = $('Read Register Row').all().map(i => i.json);\nconst row = rows[0] || {};\nconst configRows = $('Read Config').all().map(i => i.json);\nconst configObj = {};\nconfigRows.forEach(r => { configObj[r.key] = r.value; });\nreturn [{ json: {\n  leadId: webhook.query.leadId,\n  stage: webhook.query.stage || 'unknown',\n  company: row.company || 'this lead',\n  recipient: configObj.alertRecipient,\n  projectName: configObj.projectName\n} }];"
+      }
+    },
+    {
+      "id": "7a9b9acb-6cb7-4990-8f32-d0703dbb3f61",
+      "name": "Call ErrorAlert",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WORKFLOW_ID_DEMO_ERRORALERT"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "leadId": "={{ $json.leadId }}",
+            "workflowName": "DEMO-BreakIt",
+            "nodeName": "={{ $json.stage }}",
+            "message": "={{ \"Deliberately triggered for a live demo - this stage was told to fail on purpose.\" }}",
+            "executionLink": "={{ \"http://localhost:5678/workflow/\" + $workflow.id + \"/executions/\" + $execution.id }}",
+            "recipient": "={{ $json.recipient }}",
+            "projectName": "={{ $json.projectName }}"
+          },
+          "schema": [
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "workflowName",
+              "displayName": "workflowName",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "nodeName",
+              "displayName": "nodeName",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "executionLink",
+              "displayName": "executionLink",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "recipient",
+              "displayName": "recipient",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            },
+            {
+              "id": "projectName",
+              "displayName": "projectName",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "c662597d-be5b-427b-9765-712bc043fe2e",
+      "name": "Respond Broken",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ \"<html><body style='font-family:sans-serif;max-width:520px;margin:60px auto;text-align:center'>\" + \"<div style='background:#fff8e6;border:1px solid #f0c674;border-radius:8px;padding:24px'>\" + \"<h2 style='color:#8a6400'>\\u26A0 Waiting for a person</h2>\" + \"<p>Stage <b>\" + $('Build Alert Inputs').item.json.stage + \"</b> was deliberately failed for this demo.</p>\" + \"<p style='font-weight:600'>Nothing was lost. Nothing was sent to the customer. A person has been emailed.</p>\" + \"<p style='color:#555'>Every field this enquiry already had is still there - only the status changed. Use Take Over on the dashboard to resolve it, or re-run the pipeline once fixed.</p>\" + \"</div><p style='color:#888;font-size:12px;margin-top:16px'>Sample data. Demonstration pipeline.</p></body></html>\" }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Break Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read Register Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Register Row": {
+      "main": [
+        [
+          {
+            "node": "Read Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Config": {
+      "main": [
+        [
+          {
+            "node": "Mark Needs A Person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Needs A Person": {
+      "main": [
+        [
+          {
+            "node": "Build Alert Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Alert Inputs": {
+      "main": [
+        [
+          {
+            "node": "Call ErrorAlert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call ErrorAlert": {
+      "main": [
+        [
+          {
+            "node": "Respond Broken",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}

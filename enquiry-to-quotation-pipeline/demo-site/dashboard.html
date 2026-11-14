@@ -1,0 +1,515 @@
+<meta charset="utf-8">
+<title>StackRev Demo &mdash; Pipeline Dashboard</title>
+<link rel="stylesheet" href="dashboard.css">
+
+<div class="topbar">
+  <div class="brand">StackRev <span class="tag">demo pipeline</span></div>
+  <button class="primary" id="new-enquiry-btn">+ New enquiry</button>
+</div>
+
+<div class="wrap">
+  <h1 class="page-title serif">Enquiry pipeline</h1>
+  <p class="page-subtitle">Track enquiries, quotations and follow-ups in one place.</p>
+
+  <div class="stat-row" id="stat-row"></div>
+
+  <div class="toolbar">
+    <input class="search-input" id="search-input" type="text" placeholder="Search company, contact or requirement&hellip;">
+    <select class="stage-filter" id="stage-filter"></select>
+    <div class="toolbar-right">
+      <span class="updated" id="updated-at">loading&hellip;</span>
+      <button class="ghost" id="refresh-btn">Refresh</button>
+      <button class="danger" id="reset-btn">Reset demo data</button>
+    </div>
+  </div>
+
+  <div class="table-card">
+    <div class="table-scroll" id="table-scroll"><div class="empty-state">Loading&hellip;</div></div>
+    <div class="table-footer" id="table-footer"></div>
+  </div>
+
+  <p class="sample-note">Demonstration pipeline. Sample data only.</p>
+</div>
+
+<div id="drawer-root"></div>
+
+<script>
+const API_BASE = 'http://localhost:5678/webhook';
+const INTAKE_URL = 'index.html';
+const PAGE_SIZE = 15;
+const SENT_GROUP = ['SENT', 'FOLLOWED_UP', 'REPLIED'];
+const DROPDOWN_STATUSES = ['NEW', 'PRICED', 'AWAITING_APPROVAL', 'SENT', 'FOLLOWED_UP', 'REPLIED', 'NEEDS_A_PERSON'];
+const STAGE_LABELS = {
+  NEW: 'New', PRICED: 'Priced', AWAITING_APPROVAL: 'Awaiting approval', SENT: 'Sent',
+  FOLLOWED_UP: 'Followed up', REPLIED: 'Replied', NEEDS_A_PERSON: 'Needs a person', PAUSED: 'Paused'
+};
+const AVATAR_PALETTE = ['#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#4f46e5', '#65a30d', '#ea580c'];
+
+const STATE = {
+  rows: [],
+  summary: {},
+  filter: { kind: 'all' },
+  search: '',
+  selectedLeadId: null,
+  openMenuLeadId: null,
+  drawerTab: 'details',
+  page: 1,
+  reconnecting: false,
+};
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtSeconds(v) {
+  if (v === '' || v === null || v === undefined) return '—';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  if (n < 60) return n + 's';
+  return Math.floor(n / 60) + 'm ' + (n % 60) + 's';
+}
+
+function fmtSpeedLine(r) {
+  if (r.speedSeconds !== undefined && r.speedSeconds !== null && String(r.speedSeconds).trim() !== '') {
+    return 'Sent in ' + fmtSeconds(r.speedSeconds);
+  }
+  if (r.draftSeconds !== undefined && r.draftSeconds !== null && String(r.draftSeconds).trim() !== '') {
+    return 'Drafted in ' + fmtSeconds(r.draftSeconds);
+  }
+  return '—';
+}
+
+function fmtDate(v) {
+  if (!v) return '—';
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  return d.toLocaleString();
+}
+
+function addSeconds(iso, secs) {
+  const t = new Date(iso).getTime();
+  const s = Number(secs);
+  if (isNaN(t) || !Number.isFinite(s)) return null;
+  return new Date(t + s * 1000).toISOString();
+}
+
+function isFollowupPast(r) {
+  if (!r.nextFollowupDue) return false;
+  const t = new Date(r.nextFollowupDue).getTime();
+  if (isNaN(t)) return false;
+  return t < Date.now();
+}
+
+function isFollowupDue(r) {
+  if (String(r.automationPaused) === 'true') return false;
+  return isFollowupPast(r);
+}
+
+function stageLabel(status) {
+  return STAGE_LABELS[status] || String(status || 'Unknown').replace(/_/g, ' ');
+}
+
+function badgeClass(status) {
+  return STAGE_LABELS[status] ? status : 'UNKNOWN';
+}
+
+function initials(company) {
+  const words = String(company || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '?';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function avatarColor(company) {
+  let h = 0;
+  const s = String(company || '');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return AVATAR_PALETTE[h % AVATAR_PALETTE.length];
+}
+
+function renderItemLines(r) {
+  const items = [
+    { desc: r.item1Desc, qty: r.item1Qty, rate: r.item1Rate },
+    { desc: r.item2Desc, qty: r.item2Qty, rate: r.item2Rate },
+    { desc: r.item3Desc, qty: r.item3Qty, rate: r.item3Rate },
+  ].filter(it => it.desc !== undefined && it.desc !== null && String(it.desc).trim() !== '');
+
+  if (!items.length) {
+    return r.requirement ? escapeHtml(r.requirement) : '—';
+  }
+
+  return items.map(it => {
+    const noRate = it.rate === undefined || it.rate === null || String(it.rate).trim() === '';
+    const pending = noRate ? '<br><span class="rate-pending">(rate pending)</span>' : '';
+    return escapeHtml(it.desc) + ' x ' + escapeHtml(it.qty) + pending;
+  }).join('<br>');
+}
+
+function renderQuoteCell(r) {
+  if (!r.quoteNumber) return '—';
+  const numberHtml = r.quotePdfUrl
+    ? '<a class="quote-link" href="' + escapeHtml(r.quotePdfUrl) + '" target="_blank" rel="noopener">' + escapeHtml(r.quoteNumber) + '</a>'
+    : escapeHtml(r.quoteNumber);
+  const amountHtml = r.quoteAmount
+    ? '<div class="quote-amount">₹' + escapeHtml(r.quoteAmount) + '</div>'
+    : '';
+  return numberHtml + amountHtml;
+}
+
+function matchesFilter(r, filter) {
+  if (filter.kind === 'all') return true;
+  if (filter.kind === 'status') return r.status === filter.value;
+  if (filter.kind === 'statusIn') return filter.values.indexOf(r.status) !== -1;
+  if (filter.kind === 'followupDue') return isFollowupDue(r);
+  return true;
+}
+
+function matchesSearch(r, q) {
+  if (!q) return true;
+  const hay = [r.company, r.name, r.requirement, r.item1Desc, r.item2Desc, r.item3Desc]
+    .map(x => String(x || '').toLowerCase()).join(' ');
+  return hay.indexOf(q.toLowerCase()) !== -1;
+}
+
+function getFilteredRows() {
+  return STATE.rows.filter(r => matchesFilter(r, STATE.filter) && matchesSearch(r, STATE.search));
+}
+
+function computeStats(rows) {
+  return {
+    newCount: rows.filter(r => r.status === 'NEW').length,
+    awaitingCount: rows.filter(r => r.status === 'AWAITING_APPROVAL').length,
+    sentCount: rows.filter(r => SENT_GROUP.indexOf(r.status) !== -1).length,
+    followupDueCount: rows.filter(isFollowupDue).length,
+  };
+}
+
+// ---------- Rendering ----------
+
+function renderStatCards() {
+  const stats = computeStats(STATE.rows);
+  const cards = [
+    { key: 'new', icon: 'blue', emoji: '📄', label: 'New enquiries', count: stats.newCount, filter: { kind: 'status', value: 'NEW' } },
+    { key: 'awaiting', icon: 'amber', emoji: '⏳', label: 'Awaiting approval', count: stats.awaitingCount, filter: { kind: 'status', value: 'AWAITING_APPROVAL' } },
+    { key: 'sent', icon: 'green', emoji: '✉️', label: 'Quotes sent', count: stats.sentCount, filter: { kind: 'statusIn', values: SENT_GROUP } },
+    { key: 'followup', icon: 'red', emoji: '📅', label: 'Follow-ups due', count: stats.followupDueCount, filter: { kind: 'followupDue' } },
+  ];
+  const isActive = (c) => JSON.stringify(STATE.filter) === JSON.stringify(c.filter);
+  document.getElementById('stat-row').innerHTML = cards.map(c =>
+    '<button type="button" class="stat-card' + (isActive(c) ? ' active' : '') + '" data-stat-key="' + c.key + '">' +
+      '<div class="stat-icon ' + c.icon + '">' + c.emoji + '</div>' +
+      '<div class="stat-body"><div class="stat-label">' + c.label + '</div><div class="stat-count">' + c.count + '</div></div>' +
+    '</button>'
+  ).join('');
+  window.__STAT_FILTERS = {};
+  cards.forEach(c => { window.__STAT_FILTERS[c.key] = c.filter; });
+}
+
+function renderStageFilter() {
+  const sel = document.getElementById('stage-filter');
+  const current = sel.value || 'ALL';
+  sel.innerHTML = '<option value="ALL">All stages</option>' +
+    DROPDOWN_STATUSES.map(s => '<option value="' + s + '">' + escapeHtml(stageLabel(s)) + '</option>').join('');
+  if (STATE.filter.kind === 'status' && DROPDOWN_STATUSES.indexOf(STATE.filter.value) !== -1) {
+    sel.value = STATE.filter.value;
+  } else if (STATE.filter.kind === 'all') {
+    sel.value = 'ALL';
+  } else {
+    sel.value = 'ALL';
+  }
+}
+
+function renderUpdated() {
+  const el = document.getElementById('updated-at');
+  if (STATE.reconnecting) {
+    el.innerHTML = '<span class="status-dot"></span>Reconnecting';
+  } else {
+    el.textContent = 'Updated ' + new Date().toLocaleTimeString();
+  }
+}
+
+function renderMenu(r) {
+  if (STATE.openMenuLeadId !== r.leadId) return '';
+  const openQuote = r.quotePdfUrl
+    ? '<a class="menu-item" href="' + escapeHtml(r.quotePdfUrl) + '" target="_blank" rel="noopener">Open quotation</a><div class="menu-divider"></div>'
+    : '';
+  return '<div class="row-menu" data-menu-for="' + escapeHtml(r.leadId) + '">' +
+    openQuote +
+    '<div class="menu-heading">Demo controls</div>' +
+    '<a class="menu-item" href="' + r.takeOverUrl + '" target="_blank" rel="noopener">Pause automation (take over)</a>' +
+    '<a class="menu-item" href="' + r.simulateUrl + '" target="_blank" rel="noopener">Fast-forward 3 days</a>' +
+    '<a class="menu-item simulate-fail" href="' + r.breakItUrl + '" target="_blank" rel="noopener">Simulate a failure</a>' +
+  '</div>';
+}
+
+function renderTable() {
+  const scroll = document.getElementById('table-scroll');
+  const footer = document.getElementById('table-footer');
+  const filtered = getFilteredRows();
+
+  if (!STATE.rows.length) {
+    scroll.innerHTML = '<div class="empty-state">No enquiries yet. Submit one from the intake form.</div>';
+    footer.innerHTML = '';
+    return;
+  }
+  if (!filtered.length) {
+    scroll.innerHTML = '<div class="empty-state">No enquiries match this filter.</div>';
+    footer.innerHTML = '<div>Showing 0 enquiries</div>';
+    return;
+  }
+
+  const paginate = filtered.length > PAGE_SIZE;
+  const totalPages = paginate ? Math.ceil(filtered.length / PAGE_SIZE) : 1;
+  if (STATE.page > totalPages) STATE.page = totalPages;
+  const start = paginate ? (STATE.page - 1) * PAGE_SIZE : 0;
+  const pageRows = paginate ? filtered.slice(start, start + PAGE_SIZE) : filtered;
+
+  const trs = pageRows.map(r => {
+    const paused = String(r.automationPaused) === 'true';
+    const followupPast = isFollowupPast(r);
+    const selected = STATE.selectedLeadId === r.leadId;
+    return '<tr class="' + (selected ? 'selected' : '') + '" data-row-lead-id="' + escapeHtml(r.leadId) + '">' +
+      '<td><div class="cell-company">' +
+        '<div class="avatar" style="background:' + avatarColor(r.company) + '">' + escapeHtml(initials(r.company)) + '</div>' +
+        '<div><div class="company-name">' + escapeHtml(r.company) + '</div>' +
+        '<div class="company-sub">' + escapeHtml(r.name) + ' · ' + escapeHtml(r.email) + '</div></div>' +
+      '</div></td>' +
+      '<td style="max-width:220px">' + renderItemLines(r) + '</td>' +
+      '<td><span class="badge ' + badgeClass(r.status) + '">' + escapeHtml(stageLabel(r.status)) + '</span>' +
+        (paused ? '<span class="paused-pill">⏸ paused</span>' : '') + '</td>' +
+      '<td>' + renderQuoteCell(r) + '</td>' +
+      '<td>' + fmtSpeedLine(r) + '</td>' +
+      '<td class="' + (followupPast ? 'followup-overdue' : '') + '">' + fmtDate(r.nextFollowupDue) + '</td>' +
+      '<td class="actions-cell">' +
+        '<button type="button" class="menu-btn" data-menu-btn="' + escapeHtml(r.leadId) + '" aria-haspopup="true" aria-expanded="' + (STATE.openMenuLeadId === r.leadId) + '">&#8942;</button>' +
+        renderMenu(r) +
+      '</td>' +
+    '</tr>';
+  }).join('');
+
+  scroll.innerHTML =
+    '<table><thead><tr>' +
+    '<th>Company / Contact</th><th>Requirement</th><th>Stage</th><th>Quote</th><th>Speed</th><th>Follow-up</th><th></th>' +
+    '</tr></thead><tbody>' + trs + '</tbody></table>';
+
+  let footerHtml = '<div>Showing ' + filtered.length + ' enquir' + (filtered.length === 1 ? 'y' : 'ies') + '</div>';
+  if (paginate) {
+    footerHtml += '<div class="pager">' +
+      '<button type="button" data-page="prev" ' + (STATE.page <= 1 ? 'disabled' : '') + '>&lsaquo;</button>' +
+      '<span class="page-num">' + STATE.page + '</span>' +
+      '<span>of ' + totalPages + '</span>' +
+      '<button type="button" data-page="next" ' + (STATE.page >= totalPages ? 'disabled' : '') + '>&rsaquo;</button>' +
+    '</div>';
+  }
+  footer.innerHTML = footerHtml;
+}
+
+function buildTimeline(r) {
+  const entries = [];
+  if (r.createdAt) entries.push({ time: r.createdAt, event: 'Enquiry received' });
+  if (r.createdAt && r.draftSeconds !== undefined && r.draftSeconds !== null && String(r.draftSeconds).trim() !== '') {
+    const t = addSeconds(r.createdAt, r.draftSeconds);
+    if (t) entries.push({ time: t, event: 'Quote drafted' });
+  }
+  if (r.approvedAt) entries.push({ time: r.approvedAt, event: 'Approved' });
+  if (r.createdAt && r.speedSeconds !== undefined && r.speedSeconds !== null && String(r.speedSeconds).trim() !== '') {
+    const t = addSeconds(r.createdAt, r.speedSeconds);
+    if (t) entries.push({ time: t, event: 'Quote sent to customer' });
+  }
+  if (r.lastFollowupAt) {
+    entries.push({ time: r.lastFollowupAt, event: 'Follow-up sent' + (r.followupCount ? ' (#' + r.followupCount + ')' : '') });
+  }
+  if (String(r.automationPaused) === 'true') {
+    entries.push({ time: null, event: 'Automation paused — ' + (r.pausedReason || 'taken over by a person') });
+  }
+  const timed = entries.filter(e => e.time).sort((a, b) => new Date(a.time) - new Date(b.time));
+  const untimed = entries.filter(e => !e.time);
+  return timed.concat(untimed);
+}
+
+function renderDrawer() {
+  const root = document.getElementById('drawer-root');
+  if (!STATE.selectedLeadId) { root.innerHTML = ''; return; }
+  const r = STATE.rows.find(x => x.leadId === STATE.selectedLeadId);
+  if (!r) { root.innerHTML = ''; STATE.selectedLeadId = null; return; }
+
+  const paused = String(r.automationPaused) === 'true';
+  const tabs = ['details', 'timeline', 'notes'];
+  const tabLabels = { details: 'Details', timeline: 'Timeline', notes: 'Notes' };
+
+  let body = '';
+  if (STATE.drawerTab === 'details') {
+    const rows = [
+      ['📋', 'Requirement', renderItemLines(r)],
+      ['📌', 'Stage', '<span class="badge ' + badgeClass(r.status) + '">' + escapeHtml(stageLabel(r.status)) + '</span>' + (paused ? '<span class="paused-pill">⏸ paused</span>' : '')],
+      ['🧾', 'Quote', renderQuoteCell(r)],
+      ['⏱️', 'Response speed', fmtSpeedLine(r)],
+      ['📅', 'Follow-up', (isFollowupPast(r) ? '<span class="followup-overdue">' + fmtDate(r.nextFollowupDue) + '</span>' : fmtDate(r.nextFollowupDue))],
+    ];
+    body = rows.map(([icon, label, value]) =>
+      '<div class="detail-row"><div class="detail-icon">' + icon + '</div><div><div class="detail-label">' + label + '</div><div class="detail-value">' + value + '</div></div></div>'
+    ).join('');
+  } else if (STATE.drawerTab === 'timeline') {
+    const entries = buildTimeline(r);
+    body = entries.map(e =>
+      '<div class="timeline-item"><div class="timeline-dot"></div><div>' +
+        '<div class="timeline-time">' + (e.time ? fmtDate(e.time) : 'Time not recorded') + '</div>' +
+        '<div class="timeline-event">' + escapeHtml(e.event) + '</div>' +
+      '</div></div>'
+    ).join('');
+  } else {
+    body = r.notes && String(r.notes).trim()
+      ? '<div class="notes-text">' + escapeHtml(r.notes) + '</div>'
+      : '<div class="notes-empty">No notes.</div>';
+  }
+
+  const footer = r.quotePdfUrl
+    ? '<div class="drawer-footer"><a class="ghost" style="display:inline-block;text-decoration:none;padding:9px 14px;border:1px solid var(--border);border-radius:7px;font-size:13px;color:var(--text)" href="' + escapeHtml(r.quotePdfUrl) + '" target="_blank" rel="noopener">Open quotation</a></div>'
+    : '';
+
+  root.innerHTML =
+    '<div class="drawer-backdrop" data-drawer-close="1"></div>' +
+    '<div class="drawer">' +
+      '<div class="drawer-header">' +
+        '<div class="avatar" style="background:' + avatarColor(r.company) + '">' + escapeHtml(initials(r.company)) + '</div>' +
+        '<div><div class="company-name">' + escapeHtml(r.company) + '</div><div class="company-sub">' + escapeHtml(r.name) + '<br>' + escapeHtml(r.email) + '</div></div>' +
+        '<button type="button" class="drawer-close" data-drawer-close="1">&times;</button>' +
+      '</div>' +
+      '<div class="drawer-tabs">' +
+        tabs.map(t => '<button type="button" class="drawer-tab' + (STATE.drawerTab === t ? ' active' : '') + '" data-drawer-tab="' + t + '">' + tabLabels[t] + '</button>').join('') +
+      '</div>' +
+      '<div class="drawer-body">' + body + '</div>' +
+      footer +
+    '</div>';
+}
+
+function renderAll() {
+  renderStatCards();
+  renderStageFilter();
+  renderUpdated();
+  renderTable();
+  renderDrawer();
+}
+
+// ---------- Data loading ----------
+
+async function loadDashboard() {
+  const url = API_BASE + '/demo-dashboard';
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' from ' + url);
+    const data = await res.json();
+    STATE.rows = data.rows || [];
+    STATE.summary = data.summary || {};
+    STATE.reconnecting = false;
+    renderAll();
+  } catch (err) {
+    console.warn('Dashboard poll failed:', err && err.message, '| url:', url);
+    STATE.reconnecting = true;
+    renderUpdated();
+  }
+}
+
+// ---------- Events ----------
+
+document.getElementById('new-enquiry-btn').addEventListener('click', () => window.open(INTAKE_URL, '_blank', 'noopener'));
+document.getElementById('refresh-btn').addEventListener('click', loadDashboard);
+
+document.getElementById('search-input').addEventListener('input', (e) => {
+  STATE.search = e.target.value;
+  STATE.page = 1;
+  renderTable();
+});
+
+document.getElementById('stage-filter').addEventListener('change', (e) => {
+  const v = e.target.value;
+  STATE.filter = v === 'ALL' ? { kind: 'all' } : { kind: 'status', value: v };
+  STATE.page = 1;
+  renderAll();
+});
+
+document.getElementById('reset-btn').addEventListener('click', async () => {
+  if (!confirm('Reset demo data? This clears the Register and reseeds 6 sample rows.')) return;
+  try {
+    await fetch(API_BASE + '/demo-dashboard-reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  } catch (err) { /* fall through to reload anyway */ }
+  loadDashboard();
+});
+
+document.addEventListener('click', (e) => {
+  const statCard = e.target.closest('[data-stat-key]');
+  if (statCard) {
+    const key = statCard.getAttribute('data-stat-key');
+    const f = window.__STAT_FILTERS[key];
+    const same = JSON.stringify(STATE.filter) === JSON.stringify(f);
+    STATE.filter = same ? { kind: 'all' } : f;
+    STATE.page = 1;
+    renderAll();
+    return;
+  }
+
+  const pageBtn = e.target.closest('[data-page]');
+  if (pageBtn && !pageBtn.disabled) {
+    STATE.page += pageBtn.getAttribute('data-page') === 'next' ? 1 : -1;
+    renderTable();
+    return;
+  }
+
+  const menuBtn = e.target.closest('[data-menu-btn]');
+  if (menuBtn) {
+    const id = menuBtn.getAttribute('data-menu-btn');
+    STATE.openMenuLeadId = STATE.openMenuLeadId === id ? null : id;
+    renderTable();
+    return;
+  }
+
+  if (e.target.closest('.row-menu')) {
+    // let anchor navigate, but close the menu after
+    STATE.openMenuLeadId = null;
+    renderTable();
+    return;
+  }
+
+  const row = e.target.closest('[data-row-lead-id]');
+  if (row) {
+    STATE.selectedLeadId = row.getAttribute('data-row-lead-id');
+    STATE.drawerTab = 'details';
+    STATE.openMenuLeadId = null;
+    renderAll();
+    return;
+  }
+
+  if (e.target.closest('[data-drawer-close]')) {
+    STATE.selectedLeadId = null;
+    renderDrawer();
+    return;
+  }
+
+  const drawerTab = e.target.closest('[data-drawer-tab]');
+  if (drawerTab) {
+    STATE.drawerTab = drawerTab.getAttribute('data-drawer-tab');
+    renderDrawer();
+    return;
+  }
+
+  if (STATE.openMenuLeadId && !e.target.closest('[data-menu-btn]')) {
+    STATE.openMenuLeadId = null;
+    renderTable();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (STATE.openMenuLeadId) { STATE.openMenuLeadId = null; renderTable(); }
+    else if (STATE.selectedLeadId) { STATE.selectedLeadId = null; renderDrawer(); }
+  }
+});
+
+renderAll();
+loadDashboard();
+setInterval(loadDashboard, 10000);
+</script>

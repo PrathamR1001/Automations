@@ -1,0 +1,87 @@
+{
+  "name": "DEMO-DashboardReset",
+  "description": null,
+  "nodes": [
+    {
+      "id": "077852be-ce00-49f4-99f7-213ac1a52722",
+      "name": "Dashboard Reset Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "demo-dashboard-reset",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "ef27eb54-a725-48c2-9596-06db996f9d55",
+      "name": "Call DEMO-Reset",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "once",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WORKFLOW_ID_DEMO_RESET"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "6955158a-74a1-4073-aeb3-2a521f4f4369",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'reset', message: 'Register and Dashboard_Cache cleared and reseeded with 3 sample rows.' } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Dashboard Reset Webhook": {
+      "main": [
+        [
+          {
+            "node": "Call DEMO-Reset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call DEMO-Reset": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "WORKFLOW_ID_DEMO_ERRORALERT"
+  }
+}
