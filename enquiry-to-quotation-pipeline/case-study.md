@@ -99,9 +99,7 @@ there is no production use to report.
 | A schema change fails loudly | Rename a Register column. The next run aborts naming that exact column instead of writing to the wrong field. |
 | Three-day follow-up works | Click **Simulate 3 days** on a sent enquiry rather than waiting three days. |
 
-The repeatable demo path is scripted in
-[demo-script-15s.md](demo-script-15s.md) and
-[demo-script-90s.md](demo-script-90s.md). Setup is in [SETUP.md](SETUP.md).
+Setup is in [SETUP.md](SETUP.md).
 
 ## Scope and limitations
 

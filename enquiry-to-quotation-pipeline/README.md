@@ -166,6 +166,3 @@ status and carries the three demo controls — Simulate 3 days, Break it, Reset 
 so the behaviour above can be shown on the spot instead of described.
 
 Webhook URLs point at `localhost`; nothing here is exposed to the internet.
-
-See [demo-script-15s.md](demo-script-15s.md) and
-[demo-script-90s.md](demo-script-90s.md) for the recorded walkthroughs.
